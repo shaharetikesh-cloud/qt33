@@ -10,6 +10,7 @@ import {
 } from '../lib/rbac'
 import {
   formatUserManagementError,
+  isUuidLike,
   requiresProfileSubstation,
   resolveActorProfileSubstationId,
   resolveProfileSubstationIdForSubmit,
@@ -205,6 +206,15 @@ export default function UsersPage() {
 
     const substationIdForApi =
       profileSubstationId === null ? null : String(profileSubstationId)
+
+    if (import.meta.env.DEV) {
+      console.debug('[create-user:substation]', {
+        selectedSubstationRaw: form.substationId,
+        profileSubstationId,
+        typeofProfileSubstationId: typeof profileSubstationId,
+        isUuid: isUuidLike(form.substationId),
+      })
+    }
 
     try {
       if (editingUser) {

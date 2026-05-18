@@ -35,6 +35,12 @@ import {
   getAllowedSubstationsForUser,
   normalizeAccessRole,
 } from './substationAccess'
+import {
+  assertProfileSubstationIdForWrite,
+  listSubstationsForProfileAssignment,
+  normalizeSubstationRecordForProfile,
+  requiresProfileSubstation,
+} from './substationIds'
 
 const MASTER_COLLECTION_KEYS = ['divisions', 'feeders', 'batterySets', 'transformers']
 const recentWriteFingerprintByScope = new Map()
@@ -88,15 +94,7 @@ function logWritePayload(table, operation, payload, watchedFields = []) {
 }
 
 function assertNumericSubstationIdOrThrow(value, context) {
-  const normalized = String(value || '').trim()
-  if (!normalized) {
-    return
-  }
-  if (!isNumericId(normalized)) {
-    throw new Error(
-      `${context}: profiles.substation_id must be numeric bigint. Received "${normalized}".`,
-    )
-  }
+  assertProfileSubstationIdForWrite(value, context)
 }
 
 async function invokeAdminFunction(name, payload) {
@@ -567,9 +565,25 @@ export async function localListUsers(filters = {}) {
   }
 }
 
+function buildProfileSubstationPayload(role, substationId) {
+  if (!requiresProfileSubstation(role)) {
+    return null
+  }
+  return assertProfileSubstationIdForWrite(substationId, 'profiles.substation_id')
+}
+
+export async function localListSubstationsForProfiles() {
+  return listSubstationsForProfileAssignment(() => localListSubstations({ actor: null }))
+}
+
 export async function localCreateUser(data, actor = null) {
+  const profileSubstationId = buildProfileSubstationPayload(data.role, data.substationId)
+
   if (isAdminFunctionsEnabled()) {
-    const payload = await invokeAdminFunction('admin-create-user', data)
+    const payload = await invokeAdminFunction('admin-create-user', {
+      ...data,
+      substationId: profileSubstationId,
+    })
     return payload.user || payload
   }
 
@@ -590,7 +604,8 @@ export async function localCreateUser(data, actor = null) {
     substations: substationsForAccess,
     mappings: mappingsForAccess,
   })
-  const targetSubstationId = String(data.substationId || '').trim()
+  const targetSubstationId =
+    profileSubstationId === null ? '' : String(profileSubstationId)
   if (
     actor &&
     normalizeAccessRole(actor?.role) !== 'super_admin' &&
@@ -636,11 +651,11 @@ export async function localCreateUser(data, actor = null) {
     full_name: fullName,
     role,
     is_active: isActive,
-    substation_id: targetSubstationId || null,
+    substation_id: profileSubstationId,
     created_by_profile_id: actor?.id || null,
     parent_admin_id: normalizeAccessRole(actor?.role) === 'substation_admin' ? actor?.id || null : null,
   }
-  assertNumericSubstationIdOrThrow(profileRow.substation_id, 'create user flow')
+  assertProfileSubstationIdForWrite(profileRow.substation_id, 'profiles.substation_id')
   logWritePayload('profiles', 'insert', profileRow, [
     'auth_user_id',
     'firebase_uid',
@@ -668,6 +683,8 @@ export async function localCreateUser(data, actor = null) {
 }
 
 export async function localUpdateUser(userId, data, actor = null) {
+  const profileSubstationId = buildProfileSubstationPayload(data.role, data.substationId)
+
   const { data: existing, error: existingError } = await supabase
     .from('profiles')
     .select('*')
@@ -684,7 +701,8 @@ export async function localUpdateUser(userId, data, actor = null) {
   })
   const role = normalizeAccessRole(actor?.role)
   const currentTargetSubstationId = String(existing?.substation_id || '').trim()
-  const nextTargetSubstationId = String(data.substationId || '').trim()
+  const nextTargetSubstationId =
+    profileSubstationId === null ? '' : String(profileSubstationId)
   const blockedCurrent =
     role !== 'super_admin' &&
     currentTargetSubstationId &&
@@ -709,10 +727,10 @@ export async function localUpdateUser(userId, data, actor = null) {
     mobile: data.mobile,
     role: data.role,
     is_active: Boolean(data.isActive),
-    substation_id: data.substationId || null,
+    substation_id: profileSubstationId,
     module_permissions: { modules: { employees: { delete: Boolean(data.allowDelete) } } },
   }
-  assertNumericSubstationIdOrThrow(patch.substation_id, 'update user flow')
+  assertProfileSubstationIdForWrite(patch.substation_id, 'profiles.substation_id')
   logWritePayload('profiles', 'update', {
     id: userId,
     ...patch,
@@ -1026,11 +1044,19 @@ export async function localCreateSubstation(data, actor = null) {
   const actorRole = normalizeAccessRole(actor?.role)
   const actorSubstationId = String(actor?.substation_id || actor?.substationId || '').trim()
   const effectiveSubstationId = row?.id || savedRow?.id
-  const resolvedSubstationIdForProfile = isNumericId(row?.id)
-    ? String(row.id)
-    : isNumericId(savedRow?.substation_id)
-      ? String(savedRow.substation_id)
-      : ''
+  let resolvedSubstationIdForProfile = null
+  try {
+    resolvedSubstationIdForProfile = normalizeSubstationRecordForProfile(
+      savedRow || row || {},
+    ).profileSubstationId
+  } catch {
+    resolvedSubstationIdForProfile = null
+  }
+  if (resolvedSubstationIdForProfile != null) {
+    resolvedSubstationIdForProfile = String(resolvedSubstationIdForProfile)
+  } else {
+    resolvedSubstationIdForProfile = ''
+  }
 
   if (effectiveSubstationId && !resolvedSubstationIdForProfile) {
     console.warn('[schema:type-mismatch]', {
@@ -1047,39 +1073,45 @@ export async function localCreateSubstation(data, actor = null) {
     let updateResult = null
 
     if (actorUserId && resolvedSubstationIdForProfile) {
-      assertNumericSubstationIdOrThrow(resolvedSubstationIdForProfile, 'substation create flow')
+      const profileSubstationId = assertProfileSubstationIdForWrite(
+        resolvedSubstationIdForProfile,
+        'profiles.substation_id',
+      )
       logWritePayload(
         'profiles',
         'update(substation_id by auth_user_id)',
         {
           auth_user_id: actorUserId,
-          substation_id: resolvedSubstationIdForProfile,
+          substation_id: profileSubstationId,
           parent_admin_id: savedRow?.parent_admin_id || null,
         },
         ['auth_user_id', 'substation_id', 'parent_admin_id'],
       )
       updateResult = await supabase
         .from('profiles')
-        .update({ substation_id: resolvedSubstationIdForProfile })
+        .update({ substation_id: profileSubstationId })
         .eq('auth_user_id', actorUserId)
         .select('id')
     }
 
     if ((!updateResult?.data || !updateResult.data.length) && actorEmail && resolvedSubstationIdForProfile) {
-      assertNumericSubstationIdOrThrow(resolvedSubstationIdForProfile, 'substation create flow')
+      const profileSubstationId = assertProfileSubstationIdForWrite(
+        resolvedSubstationIdForProfile,
+        'profiles.substation_id',
+      )
       logWritePayload(
         'profiles',
         'update(substation_id by email)',
         {
           email: actorEmail,
-          substation_id: resolvedSubstationIdForProfile,
+          substation_id: profileSubstationId,
           parent_admin_id: savedRow?.parent_admin_id || null,
         },
         ['email', 'substation_id', 'parent_admin_id'],
       )
       updateResult = await supabase
         .from('profiles')
-        .update({ substation_id: resolvedSubstationIdForProfile })
+        .update({ substation_id: profileSubstationId })
         .ilike('email', actorEmail)
         .select('id')
     }

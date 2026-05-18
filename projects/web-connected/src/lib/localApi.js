@@ -30,10 +30,10 @@ import { scheduleSync, syncScope, triggerSync } from './syncEngine'
 import { firebaseConfigError } from './firebase'
 import { isDeletedProfile } from './accountDeletion'
 import {
+  assertProfileSubstationIdForWrite,
   listSubstationsForProfileAssignment,
   normalizeSubstationRecordForProfile,
   requiresProfileSubstation,
-  toBigintId,
 } from './substationIds'
 
 const MASTER_COLLECTION_KEYS = ['divisions', 'feeders', 'batterySets', 'transformers']
@@ -478,7 +478,10 @@ export async function localCreateUser(data) {
     full_name: fullName,
     role,
     is_active: isActive,
-    substation_id: profileSubstationId,
+    substation_id: assertProfileSubstationIdForWrite(
+      profileSubstationId,
+      'profiles.substation_id',
+    ),
   }
   const { data: saved, error } = await supabase.from('profiles').insert(profileRow).select('*').single()
   if (error) throw error
@@ -496,7 +499,10 @@ export async function localUpdateUser(userId, data) {
     mobile: data.mobile,
     role: data.role,
     is_active: Boolean(data.isActive),
-    substation_id: profileSubstationId,
+    substation_id: assertProfileSubstationIdForWrite(
+      profileSubstationId,
+      'profiles.substation_id',
+    ),
     module_permissions: { modules: { employees: { delete: Boolean(data.allowDelete) } } },
   }
   const { data: saved, error } = await supabase.from('profiles').update(patch).eq('id', userId).select('*').single()
@@ -652,7 +658,7 @@ function buildProfileSubstationPayload(role, substationId) {
     return null
   }
 
-  return toBigintId(substationId, 'substation_id')
+  return assertProfileSubstationIdForWrite(substationId, 'profiles.substation_id')
 }
 
 export async function localGetWorkspaceConfig() {
@@ -734,9 +740,18 @@ export async function localCreateSubstation(data, actor = null) {
   const saved = row || savedRow
   let profileSubstationId = null
   try {
-    profileSubstationId = toBigintId(actorSubstationId, 'substation_id')
+    profileSubstationId = assertProfileSubstationIdForWrite(
+      actorSubstationId,
+      'profiles.substation_id',
+    )
   } catch {
     profileSubstationId = normalizeSubstationRecordForProfile(saved).profileSubstationId
+    if (profileSubstationId != null) {
+      profileSubstationId = assertProfileSubstationIdForWrite(
+        profileSubstationId,
+        'profiles.substation_id',
+      )
+    }
   }
 
   if (actorRole === 'substation_admin' && profileSubstationId) {

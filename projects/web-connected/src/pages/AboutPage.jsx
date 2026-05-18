@@ -1,3 +1,5 @@
+import { BUILD_MARKER } from '../lib/buildInfo'
+
 export default function AboutPage() {
   return (
     <div className="page-stack">
@@ -8,6 +10,7 @@ export default function AboutPage() {
           QT33 utility operations platform field teams na daily logs, maintenance, faults, reports, and
           secure web-mobile sync sathi design kela aahe.
         </p>
+        <p className="muted-copy">{BUILD_MARKER}</p>
       </section>
 
       <section className="content-card">

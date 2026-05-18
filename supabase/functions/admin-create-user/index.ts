@@ -6,7 +6,11 @@ import {
   loadActorProfile,
   verifyFirebaseTokenFromRequest,
 } from '../_shared/auth.ts'
-import { requiresProfileSubstation, toBigintId } from '../_shared/substationIds.ts'
+import {
+  INVALID_SUBSTATION_MAPPING_MESSAGE,
+  assertProfileSubstationIdForWrite,
+  requiresProfileSubstation,
+} from '../_shared/substationIds.ts'
 
 type CreateUserBody = {
   email?: string
@@ -44,9 +48,16 @@ Deno.serve(async (request) => {
 
     if (requiresProfileSubstation(role)) {
       try {
-        substationId = toBigintId(body.substationId, 'substation_id')
-      } catch {
-        return jsonResponse(400, { error: 'Please select a valid substation.' })
+        substationId = assertProfileSubstationIdForWrite(
+          body.substationId,
+          'profiles.substation_id',
+        )
+      } catch (error) {
+        const message =
+          error instanceof Error && error.message === INVALID_SUBSTATION_MAPPING_MESSAGE
+            ? error.message
+            : 'Please select a valid substation.'
+        return jsonResponse(400, { error: message })
       }
     }
 

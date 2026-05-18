@@ -4,6 +4,9 @@ import { supabase } from './supabase'
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
+export const INVALID_SUBSTATION_MAPPING_MESSAGE =
+  'Invalid substation mapping. Please refresh substations or contact admin.'
+
 export function isUuidLike(value) {
   return UUID_PATTERN.test(String(value || '').trim())
 }
@@ -15,7 +18,7 @@ export function toBigintId(value, fieldName = 'substation_id') {
 
   const normalized = String(value).trim()
   if (isUuidLike(normalized)) {
-    throw new Error(`${fieldName} must be numeric bigint. Received ${value}`)
+    throw new Error(INVALID_SUBSTATION_MAPPING_MESSAGE)
   }
 
   const numeric = Number(normalized)
@@ -24,6 +27,14 @@ export function toBigintId(value, fieldName = 'substation_id') {
   }
 
   return numeric
+}
+
+/** Final guard before profiles.substation_id insert/update (never sends UUID to Postgres). */
+export function assertProfileSubstationIdForWrite(value, fieldName = 'profiles.substation_id') {
+  if (value === null || value === undefined || value === '') {
+    return null
+  }
+  return toBigintId(value, fieldName)
 }
 
 export function requiresProfileSubstation(role) {
@@ -123,11 +134,14 @@ export function formatUserManagementError(error) {
   }
 
   if (
+    message === INVALID_SUBSTATION_MAPPING_MESSAGE ||
     message.includes('must be numeric bigint') ||
     message.toLowerCase().includes('invalid input syntax for type bigint') ||
     message.toLowerCase().includes('invalid input syntax for type integer')
   ) {
-    return 'Please select a valid substation.'
+    return message === INVALID_SUBSTATION_MAPPING_MESSAGE
+      ? message
+      : 'Please select a valid substation.'
   }
 
   return message

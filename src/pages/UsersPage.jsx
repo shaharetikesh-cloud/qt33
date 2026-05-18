@@ -1,13 +1,20 @@
 import { startTransition, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { alertDetailSaved } from '../lib/detailSavedAlert'
-import { localListSubstations } from '../lib/localApi'
+import { localListSubstationsForProfiles } from '../lib/localApi'
 import {
   ROLE_KEYS,
   getAssignableRolesForActor,
   getDefaultUserFormState,
   getRoleLabel,
 } from '../lib/rbac'
+import {
+  formatUserManagementError,
+  isUuidLike,
+  requiresProfileSubstation,
+  resolveActorProfileSubstationId,
+  resolveProfileSubstationIdForSubmit,
+} from '../lib/substationIds'
 
 const defaultFilters = {
   search: '',
@@ -46,7 +53,6 @@ export default function UsersPage() {
     deleteUserByAdmin,
   } = useAuth()
   const actorRole = profile?.role || ''
-  const actorSubstationId = profile?.substation_id || ''
   const availableRoleOptions = useMemo(
     () => getAssignableRolesForActor(actorRole),
     [actorRole],
@@ -65,20 +71,27 @@ export default function UsersPage() {
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [editingUser, setEditingUser] = useState(null)
-  const [form, setForm] = useState(() =>
-    buildFormState(null, actorSubstationId),
+  const [form, setForm] = useState(() => buildFormState(null, ''))
+
+  const actorProfileSubstationId = useMemo(() => {
+    try {
+      return String(resolveActorProfileSubstationId(profile, substations) || '')
+    } catch {
+      return ''
+    }
+  }, [profile, substations])
+
+  const assignableSubstations = useMemo(
+    () => substations.filter((item) => item.profileSubstationId != null),
+    [substations],
   )
 
   useEffect(() => {
     setForm((current) => ({
       ...current,
-      substationId:
-        current.substationId ||
-        actorSubstationId ||
-        substations[0]?.id ||
-        '',
+      substationId: isMainAdmin ? current.substationId : actorProfileSubstationId,
     }))
-  }, [actorSubstationId, isMainAdmin, substations])
+  }, [actorProfileSubstationId, isMainAdmin])
 
   useEffect(() => {
     if (!canManageUsers) {
@@ -96,9 +109,9 @@ export default function UsersPage() {
         const [userPayload, substationRows] = await Promise.all([
           listUsers({
             ...filters,
-            substationId: isMainAdmin ? filters.substationId : filters.substationId,
+            substationId: isMainAdmin ? filters.substationId : actorProfileSubstationId,
           }),
-          localListSubstations({ actor: profile }),
+          localListSubstationsForProfiles(),
         ])
 
         if (!active) {
@@ -133,16 +146,16 @@ export default function UsersPage() {
     return () => {
       active = false
     }
-  }, [actorSubstationId, canManageUsers, filters, isMainAdmin, listUsers])
+  }, [actorProfileSubstationId, canManageUsers, filters, isMainAdmin, listUsers])
 
   function resetForm() {
     setEditingUser(null)
-    setForm(buildFormState(null, actorSubstationId))
+    setForm(buildFormState(null, actorProfileSubstationId))
   }
 
   function handleEdit(user) {
     setEditingUser(user)
-    setForm(buildFormState(user, actorSubstationId))
+    setForm(buildFormState(user, actorProfileSubstationId))
     setStatus('')
     setError('')
   }
@@ -159,6 +172,50 @@ export default function UsersPage() {
       return
     }
 
+    if (!form.fullName.trim()) {
+      setSaving(false)
+      setError('Full name required aahe.')
+      return
+    }
+
+    if (!form.username.trim()) {
+      setSaving(false)
+      setError('Username required aahe.')
+      return
+    }
+
+    if (!form.role) {
+      setSaving(false)
+      setError('Role required aahe.')
+      return
+    }
+
+    let profileSubstationId = null
+    try {
+      profileSubstationId = resolveProfileSubstationIdForSubmit({
+        role: form.role,
+        substationId: form.substationId,
+        actorSubstationId: actorProfileSubstationId,
+        isMainAdmin,
+      })
+    } catch (validationError) {
+      setSaving(false)
+      setError(formatUserManagementError(validationError))
+      return
+    }
+
+    const substationIdForApi =
+      profileSubstationId === null ? null : String(profileSubstationId)
+
+    if (import.meta.env.DEV) {
+      console.debug('[create-user:substation]', {
+        selectedSubstationRaw: form.substationId,
+        profileSubstationId,
+        typeofProfileSubstationId: typeof profileSubstationId,
+        isUuid: isUuidLike(form.substationId),
+      })
+    }
+
     try {
       if (editingUser) {
         const updatedUser = await updateUserByAdmin(editingUser.id, {
@@ -167,7 +224,7 @@ export default function UsersPage() {
           username: form.username,
           role: form.role,
           isActive: form.isActive,
-          substationId: isMainAdmin ? form.substationId : form.substationId,
+          substationId: substationIdForApi,
           allowDelete: form.allowDelete,
         })
 
@@ -186,7 +243,7 @@ export default function UsersPage() {
           password: form.password,
           role: form.role,
           isActive: form.isActive,
-          substationId: isMainAdmin ? form.substationId : form.substationId,
+          substationId: substationIdForApi,
           allowDelete: form.allowDelete,
           mustChangePassword: true,
         })
@@ -204,7 +261,7 @@ export default function UsersPage() {
         page: 1,
       }))
     } catch (submitError) {
-      setError(submitError.message)
+      setError(formatUserManagementError(submitError))
     } finally {
       setSaving(false)
     }
@@ -460,23 +517,29 @@ export default function UsersPage() {
               <label htmlFor="user-substation">Assigned Substation</label>
               <select
                 id="user-substation"
-                value={form.substationId}
+                value={isMainAdmin ? form.substationId : actorProfileSubstationId}
                 onChange={(event) =>
                   setForm((current) => ({
                     ...current,
                     substationId: event.target.value,
                   }))
                 }
-                disabled={!isMainAdmin && !substations.length}
-                required={form.role !== ROLE_KEYS.SUPER_ADMIN}
+                disabled={!isMainAdmin}
+                required={requiresProfileSubstation(form.role)}
               >
                 <option value="">Select substation</option>
-                {substations.map((substation) => (
-                  <option key={substation.id} value={substation.id}>
+                {assignableSubstations.map((substation) => (
+                  <option
+                    key={substation.recordId || substation.profileSubstationId}
+                    value={String(substation.profileSubstationId)}
+                  >
                     {substation.name}
                   </option>
                 ))}
               </select>
+              {!assignableSubstations.length ? (
+                <p className="muted-copy">No numeric substation mapping available.</p>
+              ) : null}
             </div>
           </div>
 
@@ -582,7 +645,7 @@ export default function UsersPage() {
             <label htmlFor="filter-substation">Substation</label>
             <select
               id="filter-substation"
-              value={filters.substationId}
+              value={isMainAdmin ? filters.substationId : actorProfileSubstationId}
               onChange={(event) =>
                 setFilters((current) => ({
                   ...current,
@@ -592,9 +655,12 @@ export default function UsersPage() {
               }
               disabled={!isMainAdmin}
             >
-              {isMainAdmin ? <option value="">All visible substations</option> : null}
-              {substations.map((substation) => (
-                <option key={substation.id} value={substation.id}>
+              <option value="">All visible substations</option>
+              {assignableSubstations.map((substation) => (
+                <option
+                  key={substation.recordId || substation.profileSubstationId}
+                  value={String(substation.profileSubstationId)}
+                >
                   {substation.name}
                 </option>
               ))}

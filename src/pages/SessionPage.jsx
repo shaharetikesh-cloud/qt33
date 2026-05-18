@@ -12,6 +12,7 @@ import { alertDetailSaved } from '../lib/detailSavedAlert'
 import { loadSessionActivity } from '../lib/unifiedDataService'
 import { backendLabel, isOfflineLocalSingleUserProfile } from '../lib/runtimeConfig'
 import { APP_VERSION_NAME } from '../lib/appVersion'
+import { BUILD_MARKER } from '../lib/buildInfo'
 
 function resolveDisplayUsername(profile, sessionUser) {
   const direct = String(profile?.username || sessionUser?.username || '').trim()
@@ -215,6 +216,7 @@ export default function SessionPage() {
             <article className="detail-card">
               <h3>App version</h3>
               <p>{APP_VERSION_NAME}</p>
+              <p className="muted-copy">{BUILD_MARKER}</p>
             </article>
             <article className="detail-card">
               <h3>Storage usage</h3>
