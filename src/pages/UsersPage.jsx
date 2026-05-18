@@ -21,6 +21,8 @@ import {
   resolveActorProfileSubstationId,
   resolveProfileSubstationIdForSubmit,
 } from '../lib/substationIds'
+import { isValidRealEmail } from '../lib/userEmail'
+import { isOfflineLocalSingleUserProfile } from '../lib/runtimeConfig'
 
 const defaultFilters = {
   search: '',
@@ -31,11 +33,31 @@ const defaultFilters = {
   pageSize: 20,
 }
 
+function formatCreateUserStatus(createdUser) {
+  const verification = createdUser?._emailVerification
+  if (verification?.sent) {
+    return 'User created. Verification email sent.'
+  }
+  if (verification?.message) {
+    return `User created. ${verification.message}`
+  }
+  return 'User create zala.'
+}
+
+function stripCreateUserMeta(user) {
+  if (!user || typeof user !== 'object') {
+    return user
+  }
+  const { _emailVerification, ...profile } = user
+  return profile
+}
+
 function buildFormState(user, fallbackSubstationId) {
   return {
     ...getDefaultUserFormState(),
     fullName: user?.full_name || '',
     mobile: user?.mobile || user?.phone || '',
+    email: user?.email || '',
     username: user?.username || '',
     role: user?.role || ROLE_KEYS.NORMAL_USER,
     isActive: Boolean(user?.is_active),
@@ -239,6 +261,12 @@ export default function UsersPage() {
       return
     }
 
+    if (!editingUser && !isOfflineLocalSingleUserProfile && !isValidRealEmail(form.email)) {
+      setSaving(false)
+      setError('Valid email required for connected user create.')
+      return
+    }
+
     if (!form.role) {
       setSaving(false)
       setError('Role required aahe.')
@@ -314,6 +342,7 @@ export default function UsersPage() {
         const createdUser = await createUserByAdmin({
           fullName: form.fullName,
           mobile: form.mobile,
+          email: form.email,
           username: form.username,
           password: form.password,
           role: form.role,
@@ -324,9 +353,9 @@ export default function UsersPage() {
         })
 
         startTransition(() => {
-          setUsers((current) => [createdUser, ...current])
+          setUsers((current) => [stripCreateUserMeta(createdUser), ...current])
         })
-        setStatus('User create zala.')
+        setStatus(formatCreateUserStatus(createdUser))
         alertDetailSaved()
       }
 
@@ -587,6 +616,24 @@ export default function UsersPage() {
                 }
               />
             </div>
+            {!isOfflineLocalSingleUserProfile && !editingUser ? (
+              <div>
+                <label htmlFor="user-email">Email (login)</label>
+                <input
+                  id="user-email"
+                  type="email"
+                  value={form.email}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      email: event.target.value,
+                    }))
+                  }
+                  autoComplete="off"
+                  required
+                />
+              </div>
+            ) : null}
             <div>
               <label htmlFor="user-username">Username</label>
               <input

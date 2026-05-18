@@ -33,6 +33,12 @@ import { supabase, supabaseConfigError } from '../lib/supabase'
 import { firebaseAuth } from '../lib/firebase'
 import { setSupabaseAccessTokenProvider } from '../lib/supabase'
 import { onAuthStateChanged } from 'firebase/auth'
+import {
+  clearUserLocalData,
+  deleteMyAccount as runDeleteMyAccount,
+  isDeletedProfile,
+  stashAccountDeletionSuccessMessage,
+} from '../lib/accountDeletion'
 
 const AuthContext = createContext(null)
 const OFFLINE_LOCAL_SINGLE_USER_SESSION = {
@@ -173,6 +179,11 @@ export function AuthProvider({ children }) {
 
   const bootstrapLocalSession = useCallback(async () => {
     const payload = await fetchLocalSession()
+    if (payload?.profile && isDeletedProfile(payload.profile)) {
+      await localSignOut()
+      applyAuthPayload({ session: null, profile: null })
+      throw new Error('Ha account delete zala aahe. Login permit nahi.')
+    }
     if (payload?.session?.user && !payload.session.user.emailVerified) {
       await localSignOut()
       applyAuthPayload({ session: null, profile: null })
@@ -321,6 +332,11 @@ export function AuthProvider({ children }) {
           identifier: identifier || username || email,
           password,
         })
+        if (payload?.profile && isDeletedProfile(payload.profile)) {
+          await localSignOut()
+          applyAuthPayload({ session: null, profile: null })
+          throw new Error('Ha account delete zala aahe. Login permit nahi.')
+        }
         applyAuthPayload(payload)
         setRecoveryMode(false)
         return payload
@@ -603,6 +619,37 @@ export function AuthProvider({ children }) {
     throw new Error('Supabase mode password change UI ajun implement kelela nahi.')
   }, [])
 
+  const deleteMyAccount = useCallback(async () => {
+    if (isOfflineLocalSingleUserProfile) {
+      throw new Error('Offline local single user profile madhye account delete required nahi.')
+    }
+
+    if (!profile) {
+      throw new Error('Profile load zala nahi.')
+    }
+
+    setAuthBusy(true)
+
+    try {
+      const payload = await runDeleteMyAccount(profile)
+      await clearUserLocalData()
+      stashAccountDeletionSuccessMessage()
+      try {
+        await localSignOut()
+      } catch {
+        // Firebase user may already be deleted by the edge function.
+      }
+      clearLocalSession()
+      setRecoveryMode(false)
+      setSession(null)
+      setProfile(null)
+      setProfileError(null)
+      return payload
+    } finally {
+      setAuthBusy(false)
+    }
+  }, [profile])
+
   const role = profile?.role || ''
   const isMainAdmin = isOfflineLocalSingleUserProfile ? false : isMainAdminRole(role)
   const isSubstationAdmin = isSubstationAdminRole(role)
@@ -645,6 +692,7 @@ export function AuthProvider({ children }) {
     updateUserByAdmin,
     resetUserPasswordByAdmin,
     deleteUserByAdmin,
+    deleteMyAccount,
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

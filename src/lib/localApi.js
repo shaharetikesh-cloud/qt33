@@ -17,6 +17,8 @@ import {
 } from 'firebase/auth'
 import { firebaseAuth } from './firebase'
 import { firebaseApp } from './firebase'
+import { isOfflineLocalSingleUserProfile } from './runtimeConfig'
+import { resolveCreateUserEmail } from './userEmail'
 import {
   idbDeleteRecord,
   idbListPendingOutbox,
@@ -146,15 +148,6 @@ function normalizeRole(role) {
 
 async function applyMonthlyAutoDisable(rows = []) {
   return rows
-}
-
-function buildPlaceholderEmail(username) {
-  const normalized = String(username || '')
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]/g, '')
-  const safe = normalized || `user-${Date.now()}`
-  return `${safe}@qt33.local`
 }
 
 async function getProfileByEmail(email) {
@@ -624,12 +617,23 @@ export async function localCreateUser(data, actor = null) {
       : data.substationId,
   )
 
+  const allowPlaceholderEmail = isOfflineLocalSingleUserProfile
+  const email = resolveCreateUserEmail(
+    { email: data.email, username: data.username },
+    { allowPlaceholder: allowPlaceholderEmail },
+  )
+
   if (isAdminFunctionsEnabled()) {
     const payload = await invokeAdminFunction('admin-create-user', {
       ...data,
+      email,
       substationId: profileSubstationId,
     })
-    return payload.user || payload
+    const user = payload.user || payload
+    if (payload.emailVerification) {
+      user._emailVerification = payload.emailVerification
+    }
+    return user
   }
 
   if (!firebaseAuth || !supabase || !firebaseApp) {
@@ -639,7 +643,7 @@ export async function localCreateUser(data, actor = null) {
   const username = String(data.username || '').trim()
   const fullName = String(data.fullName || '').trim()
   const password = String(data.password || '').trim()
-  const email = String(data.email || '').trim().toLowerCase() || buildPlaceholderEmail(username)
+  const mobile = String(data.mobile || '').trim()
   const role = normalizeRole(data.role)
   const isActive = Boolean(data.isActive)
   const substationsForAccess = await localListSubstations({ actor: null })
@@ -677,10 +681,31 @@ export async function localCreateUser(data, actor = null) {
   const secondaryApp = initializeApp(firebaseApp.options, `admin-create-${Date.now()}`)
   const secondaryAuth = getAuth(secondaryApp)
   let createdAuthUser = null
+  let emailVerification = {
+    sent: false,
+    method: 'VERIFY_EMAIL',
+    message: 'User created. Send verification link manually from Firebase Console.',
+  }
 
   try {
     const result = await createUserWithEmailAndPassword(secondaryAuth, email, password)
     createdAuthUser = result.user
+    try {
+      await sendEmailVerification(createdAuthUser)
+      emailVerification = {
+        sent: true,
+        method: 'VERIFY_EMAIL',
+        message: 'Verification email sent.',
+      }
+    } catch (verificationError) {
+      emailVerification = {
+        sent: false,
+        method: 'VERIFY_EMAIL',
+        message:
+          verificationError?.message ||
+          'User created. Send verification link manually from Firebase Console.',
+      }
+    }
   } finally {
     await deleteApp(secondaryApp)
   }
@@ -693,6 +718,8 @@ export async function localCreateUser(data, actor = null) {
     firebase_uid: createdAuthUser.uid,
     auth_user_id: createdAuthUser.uid,
     email,
+    username: username || email,
+    mobile: mobile || null,
     full_name: fullName,
     role,
     is_active: isActive,
@@ -726,7 +753,8 @@ export async function localCreateUser(data, actor = null) {
   if (error) throw error
   return {
     ...saved,
-    username,
+    username: saved?.username || username || email,
+    _emailVerification: emailVerification,
   }
 }
 

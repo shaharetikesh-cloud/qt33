@@ -56,6 +56,7 @@ const MonthEndPackPage = lazy(() => import('./pages/MonthEndPackPage'))
 const NoticeBoardPage = lazy(() => import('./pages/NoticeBoardPage'))
 const ReportCenterPage = lazy(() => import('./pages/ReportCenterPage'))
 const SessionPage = lazy(() => import('./pages/SessionPage'))
+const DeleteAccountInfoPage = lazy(() => import('./pages/DeleteAccountInfoPage'))
 const SubstationsPage = lazy(() => import('./pages/SubstationsPage'))
 const SyncMonitorPage = lazy(() => import('./pages/SyncMonitorPage'))
 const UsersPage = lazy(() => import('./pages/UsersPage'))
@@ -208,6 +209,14 @@ export default function App() {
         <GlobalLoadingLayer />
         <Routes>
           <Route path="/login" element={<PublicRoute />} />
+          <Route
+            path="/delete-account"
+            element={
+              <Suspense fallback={<LoadingScreen />}>
+                <DeleteAccountInfoPage />
+              </Suspense>
+            }
+          />
           <Route path="/" element={<ProtectedRoute />}>
             <Route index element={<WorkspaceIndexPage />} />
             <Route

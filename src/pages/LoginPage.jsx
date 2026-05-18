@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
+import { consumeAccountDeletionSuccessMessage } from '../lib/accountDeletion'
 import { isLocalSqlMode } from '../lib/runtimeConfig'
 import { supabaseConfigError } from '../lib/supabase'
 import { firebaseConfigError } from '../lib/firebase'
@@ -17,7 +18,7 @@ export default function LoginPage() {
     updatePassword,
   } = useAuth()
   const [mode, setMode] = useState('login')
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useState(() => consumeAccountDeletionSuccessMessage())
   const [error, setError] = useState('')
   const [loginForm, setLoginForm] = useState({
     identifier: '',

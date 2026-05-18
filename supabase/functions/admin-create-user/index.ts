@@ -24,12 +24,54 @@ type CreateUserBody = {
   allowDelete?: boolean
 }
 
+type EmailVerificationResult = {
+  sent: boolean
+  method: 'VERIFY_EMAIL'
+  message: string
+}
+
 function normalizeRole(role: string | undefined) {
   const normalized = String(role || 'normal_user').trim().toLowerCase()
   if (normalized === 'admin') return 'super_admin'
   if (normalized === 'user') return 'normal_user'
   if (normalized === 'substation_user') return 'normal_user'
   return normalized
+}
+
+async function sendFirebaseVerificationEmail(
+  firebaseWebApiKey: string,
+  idToken: string,
+): Promise<EmailVerificationResult> {
+  const sendResponse = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${firebaseWebApiKey}`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        requestType: 'VERIFY_EMAIL',
+        idToken,
+      }),
+    },
+  )
+
+  const sendPayload = await sendResponse.json()
+  if (sendResponse.ok) {
+    return {
+      sent: true,
+      method: 'VERIFY_EMAIL',
+      message: 'Verification email sent.',
+    }
+  }
+
+  return {
+    sent: false,
+    method: 'VERIFY_EMAIL',
+    message:
+      sendPayload?.error?.message ||
+      'User created. Send password setup or verification link manually from Firebase Console.',
+  }
 }
 
 Deno.serve(async (request) => {
@@ -69,6 +111,12 @@ Deno.serve(async (request) => {
       return jsonResponse(400, { error: 'Valid email and password(min 8) required.' })
     }
 
+    if (email.endsWith('@qt33.local')) {
+      return jsonResponse(400, {
+        error: 'Connected user create requires a real email address, not @qt33.local.',
+      })
+    }
+
     const firebaseWebApiKey = Deno.env.get('FIREBASE_WEB_API_KEY') || ''
     if (!firebaseWebApiKey) {
       throw new Error('FIREBASE_WEB_API_KEY missing.')
@@ -84,7 +132,7 @@ Deno.serve(async (request) => {
         body: JSON.stringify({
           email,
           password,
-          returnSecureToken: false,
+          returnSecureToken: true,
         }),
       },
     )
@@ -94,6 +142,17 @@ Deno.serve(async (request) => {
       return jsonResponse(400, {
         error: createFirebasePayload?.error?.message || 'Firebase create user failed.',
       })
+    }
+
+    let emailVerification: EmailVerificationResult = {
+      sent: false,
+      method: 'VERIFY_EMAIL',
+      message: 'User created. Send verification link manually from Firebase Console.',
+    }
+
+    const idToken = String(createFirebasePayload.idToken || '')
+    if (idToken) {
+      emailVerification = await sendFirebaseVerificationEmail(firebaseWebApiKey, idToken)
     }
 
     const admin = getAdminClient()
@@ -130,9 +189,14 @@ Deno.serve(async (request) => {
       return jsonResponse(400, { error: message })
     }
 
+    const successMessage = emailVerification.sent
+      ? 'User created successfully. Verification email sent.'
+      : `User created successfully. ${emailVerification.message}`
+
     return jsonResponse(200, {
       user,
-      message: 'User created successfully.',
+      message: successMessage,
+      emailVerification,
     })
   } catch (error) {
     return jsonResponse(401, {

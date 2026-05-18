@@ -247,6 +247,7 @@ export function getDefaultUserFormState() {
   return {
     fullName: '',
     mobile: '',
+    email: '',
     username: '',
     password: '',
     confirmPassword: '',
