@@ -26,11 +26,12 @@ import { isOfflineLocalSingleUserProfile } from '../lib/runtimeConfig'
 import {
   buildSubstationNameMap,
   getSubstationDisplayName,
+  getSubstationLabel,
 } from '../lib/substationDisplay'
 import {
+  buildCreatedSubstationMap,
   fetchSubstationsForCreatorLookup,
-  getSubstationCreatedStatus,
-  substationsHaveCreatorTracking,
+  getUserSubstationStatus,
 } from '../lib/profileSubstationCreated'
 import {
   getUserEmailDisplay,
@@ -123,10 +124,7 @@ export default function UsersPage() {
   const [pendingLinkSubstationId, setPendingLinkSubstationId] = useState('')
   const [repairingLinks, setRepairingLinks] = useState(false)
   const [creatorSubstations, setCreatorSubstations] = useState([])
-  const substationCreatorTracking = useMemo(
-    () => substationsHaveCreatorTracking(creatorSubstations),
-    [creatorSubstations],
-  )
+  const [substationsLookupFailed, setSubstationsLookupFailed] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -182,9 +180,21 @@ export default function UsersPage() {
     () => substations.filter((item) => isValidUuid(String(item.id || ''))),
     [substations],
   )
-  const substationNameById = useMemo(
-    () => buildSubstationNameMap(substations),
-    [substations],
+  const substationNameById = useMemo(() => {
+    const map = buildSubstationNameMap(substations)
+    for (const row of creatorSubstations) {
+      const id = String(row?.id || '').trim()
+      const label = getSubstationLabel(row)
+      if (id && label) {
+        map[id] = label
+      }
+    }
+    return map
+  }, [substations, creatorSubstations])
+
+  const createdSubstationMap = useMemo(
+    () => buildCreatedSubstationMap(creatorSubstations),
+    [creatorSubstations],
   )
 
   useEffect(() => {
@@ -207,7 +217,7 @@ export default function UsersPage() {
       setError('')
 
       try {
-        const [userPayload, substationRows, substationCreatorRows] = await Promise.all([
+        const [userPayload, substationRows, creatorLookup] = await Promise.all([
           listUsers({
             ...filters,
             substationId: isMainAdmin ? filters.substationId : actorProfileSubstationId,
@@ -215,6 +225,7 @@ export default function UsersPage() {
           localListSubstationsForProfiles(),
           fetchSubstationsForCreatorLookup(),
         ])
+        const substationCreatorRows = creatorLookup?.rows || []
 
         if (!active) {
           return
@@ -231,7 +242,8 @@ export default function UsersPage() {
             },
           )
           setSubstations(substationRows || [])
-          setCreatorSubstations(substationCreatorRows || [])
+          setCreatorSubstations(substationCreatorRows)
+          setSubstationsLookupFailed(Boolean(creatorLookup?.failed))
         })
       } catch (loadError) {
         if (active) {
@@ -932,7 +944,7 @@ export default function UsersPage() {
                     <th>Status</th>
                     <th>Created By</th>
                     <th>Created Date</th>
-                    <th>Substation Created?</th>
+                    <th>Substation Status</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
@@ -949,9 +961,12 @@ export default function UsersPage() {
                       <td>{user.created_by_name || user.created_by || '-'}</td>
                       <td>{user.created_at || '-'}</td>
                       <td>
-                        {getSubstationCreatedStatus(user, creatorSubstations, {
-                          hasCreatorTracking: substationCreatorTracking,
-                        })}
+                        {getUserSubstationStatus(
+                          user,
+                          substationNameById,
+                          createdSubstationMap,
+                          { substationsLoadFailed: substationsLookupFailed },
+                        )}
                       </td>
                       <td>
                         <div className="table-actions">

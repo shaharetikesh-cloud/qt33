@@ -37,70 +37,97 @@ function metadataLegacyProfileId(substation = {}) {
   return normalizeText(metadata.legacy_profile_id)
 }
 
-function substationMatchesProfile(substation = {}, user = {}) {
-  const profileId = normalizeText(user?.id)
-  const authUserId = normalizeText(user?.firebase_uid || user?.auth_user_id)
-  const email = normalizeEmail(user?.email)
-
-  const candidates = [
-    normalizeText(substation?.created_by_profile_id),
-    normalizeText(substation?.created_by),
-    normalizeText(substation?.admin_profile_id),
-    normalizeText(substation?.owner_profile_id),
-    normalizeText(substation?.created_by_user_id),
-    normalizeText(substation?.created_by_uid),
-    normalizeText(substation?.created_by_auth_user_id),
-    metadataLegacyProfileId(substation),
-  ].filter(Boolean)
-
-  if (profileId && candidates.includes(profileId)) {
-    return true
+export function buildCreatedSubstationMap(substations = []) {
+  const map = {}
+  if (!substationsHaveCreatorTracking(substations)) {
+    return map
   }
 
-  if (authUserId) {
-    const authCandidates = [
+  for (const substation of substations) {
+    const keys = [
+      normalizeText(substation?.created_by_profile_id),
+      normalizeText(substation?.created_by),
+      normalizeText(substation?.admin_profile_id),
+      normalizeText(substation?.owner_profile_id),
       normalizeText(substation?.created_by_user_id),
       normalizeText(substation?.created_by_uid),
       normalizeText(substation?.created_by_auth_user_id),
+      normalizeEmail(substation?.created_by_email),
+      metadataLegacyProfileId(substation),
     ].filter(Boolean)
-    if (authCandidates.includes(authUserId)) {
-      return true
+
+    for (const key of keys) {
+      map[key] = true
     }
   }
 
-  const creatorEmail = normalizeEmail(substation?.created_by_email)
-  return Boolean(email && creatorEmail && creatorEmail === email)
+  return map
 }
 
-export function getSubstationCreatedStatus(user, substations = [], { hasCreatorTracking } = {}) {
-  const trackingAvailable =
-    typeof hasCreatorTracking === 'boolean'
-      ? hasCreatorTracking
-      : substationsHaveCreatorTracking(substations)
+function userHasCreatedSubstation(user, createdSubstationMap = {}) {
+  const profileId = String(user?.id ?? '').trim()
+  const authUserId = String(user?.firebase_uid || user?.auth_user_id || '').trim()
+  const email = normalizeEmail(user?.email)
 
-  if (!trackingAvailable) {
-    return 'Unknown'
+  return Boolean(
+    (profileId && createdSubstationMap[profileId]) ||
+      (authUserId && createdSubstationMap[authUserId]) ||
+      (email && createdSubstationMap[email]),
+  )
+}
+
+export function getUserSubstationStatus(
+  user,
+  substationNameMap = {},
+  createdSubstationMap = {},
+  options = {},
+) {
+  const { substationsLoadFailed = false } = options
+  const substationId = String(user?.substation_id || '').trim()
+  const assignedName = substationId ? substationNameMap[substationId] : ''
+  const hasCreated = userHasCreatedSubstation(user, createdSubstationMap)
+
+  if (substationsLoadFailed && !Object.keys(substationNameMap).length) {
+    if (substationId) {
+      return assignedName ? `Assigned: ${assignedName}` : 'Assigned: Unknown substation'
+    }
+    return hasCreated ? 'Created: Yes / Not assigned' : 'Not assigned'
   }
 
-  const created = substations.some((substation) => substationMatchesProfile(substation, user))
-  return created ? 'Yes' : 'No'
+  if (substationId && assignedName && hasCreated) {
+    return `Assigned: ${assignedName} / Created: Yes`
+  }
+
+  if (substationId && assignedName) {
+    return `Assigned: ${assignedName}`
+  }
+
+  if (substationId && !assignedName) {
+    return 'Assigned: Unknown substation'
+  }
+
+  if (hasCreated) {
+    return 'Created: Yes / Not assigned'
+  }
+
+  return 'Not assigned'
 }
 
 export async function fetchSubstationsForCreatorLookup() {
   if (!supabase) {
-    return []
+    return { rows: [], failed: true }
   }
 
   const { data, error } = await supabase
     .from('substations')
     .select(
-      'id, created_by_profile_id, created_by, admin_profile_id, owner_profile_id, created_by_user_id, created_by_uid, created_by_auth_user_id, created_by_email, metadata',
+      'id, name, code, created_by_profile_id, created_by, admin_profile_id, owner_profile_id, created_by_user_id, created_by_uid, created_by_auth_user_id, created_by_email, metadata',
     )
 
   if (error) {
     console.warn('[users:substation-created-lookup]', error.message)
-    return []
+    return { rows: [], failed: true }
   }
 
-  return data ?? []
+  return { rows: data ?? [], failed: false }
 }
