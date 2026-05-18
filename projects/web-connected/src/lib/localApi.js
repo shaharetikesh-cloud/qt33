@@ -29,6 +29,12 @@ import { supabase, supabaseConfigError } from './supabase'
 import { scheduleSync, syncScope, triggerSync } from './syncEngine'
 import { firebaseConfigError } from './firebase'
 import { isDeletedProfile } from './accountDeletion'
+import {
+  listSubstationsForProfileAssignment,
+  normalizeSubstationRecordForProfile,
+  requiresProfileSubstation,
+  toBigintId,
+} from './substationIds'
 
 const MASTER_COLLECTION_KEYS = ['divisions', 'feeders', 'batterySets', 'transformers']
 
@@ -421,8 +427,13 @@ export async function localListUsers(filters = {}) {
 }
 
 export async function localCreateUser(data) {
+  const profileSubstationId = buildProfileSubstationPayload(data.role, data.substationId)
+
   if (isAdminFunctionsEnabled()) {
-    const payload = await invokeAdminFunction('admin-create-user', data)
+    const payload = await invokeAdminFunction('admin-create-user', {
+      ...data,
+      substationId: profileSubstationId,
+    })
     return payload.user || payload
   }
 
@@ -467,7 +478,7 @@ export async function localCreateUser(data) {
     full_name: fullName,
     role,
     is_active: isActive,
-    substation_id: data.substationId || null,
+    substation_id: profileSubstationId,
   }
   const { data: saved, error } = await supabase.from('profiles').insert(profileRow).select('*').single()
   if (error) throw error
@@ -478,13 +489,14 @@ export async function localCreateUser(data) {
 }
 
 export async function localUpdateUser(userId, data) {
+  const profileSubstationId = buildProfileSubstationPayload(data.role, data.substationId)
   const patch = {
     username: data.username,
     full_name: data.fullName,
     mobile: data.mobile,
     role: data.role,
     is_active: Boolean(data.isActive),
-    substation_id: data.substationId || null,
+    substation_id: profileSubstationId,
     module_permissions: { modules: { employees: { delete: Boolean(data.allowDelete) } } },
   }
   const { data: saved, error } = await supabase.from('profiles').update(patch).eq('id', userId).select('*').single()
@@ -631,6 +643,18 @@ export async function localListSubstations() {
   )
 }
 
+export async function localListSubstationsForProfiles() {
+  return listSubstationsForProfileAssignment(() => localListSubstations())
+}
+
+function buildProfileSubstationPayload(role, substationId) {
+  if (!requiresProfileSubstation(role)) {
+    return null
+  }
+
+  return toBigintId(substationId, 'substation_id')
+}
+
 export async function localGetWorkspaceConfig() {
   const [legacyMasters, settings, divisions, feeders, batterySets, transformers] =
     await Promise.all([
@@ -707,8 +731,15 @@ export async function localCreateSubstation(data, actor = null) {
 
   const actorRole = String(actor?.role || '').trim().toLowerCase()
   const actorSubstationId = String(actor?.substation_id || actor?.substationId || '').trim()
-  const effectiveSubstationId = row?.id || savedRow?.id
-  if (actorRole === 'substation_admin' && !actorSubstationId && effectiveSubstationId) {
+  const saved = row || savedRow
+  let profileSubstationId = null
+  try {
+    profileSubstationId = toBigintId(actorSubstationId, 'substation_id')
+  } catch {
+    profileSubstationId = normalizeSubstationRecordForProfile(saved).profileSubstationId
+  }
+
+  if (actorRole === 'substation_admin' && profileSubstationId) {
     const actorEmail = String(actor?.email || '').trim().toLowerCase()
     const actorUserId = String(actor?.auth_user_id || actor?.id || '').trim()
     let updateResult = null
@@ -716,7 +747,7 @@ export async function localCreateSubstation(data, actor = null) {
     if (actorUserId) {
       updateResult = await supabase
         .from('profiles')
-        .update({ substation_id: effectiveSubstationId })
+        .update({ substation_id: profileSubstationId })
         .eq('auth_user_id', actorUserId)
         .select('id')
     }
@@ -724,7 +755,7 @@ export async function localCreateSubstation(data, actor = null) {
     if ((!updateResult?.data || !updateResult.data.length) && actorEmail) {
       updateResult = await supabase
         .from('profiles')
-        .update({ substation_id: effectiveSubstationId })
+        .update({ substation_id: profileSubstationId })
         .ilike('email', actorEmail)
         .select('id')
     }
@@ -734,7 +765,7 @@ export async function localCreateSubstation(data, actor = null) {
     }
   }
 
-  return row || savedRow
+  return saved
 }
 
 export async function localListEmployees(filters = {}) {

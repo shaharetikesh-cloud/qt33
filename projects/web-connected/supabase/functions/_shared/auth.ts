@@ -114,7 +114,9 @@ export function assertScopedAccess(
     throw new Error('Substation Admin cannot manage admin roles.')
   }
 
-  if (!actor.substation_id || actor.substation_id !== (targetSubstationId || null)) {
+  const actorSubstation = String(actor.substation_id ?? '').trim()
+  const targetSubstation = String(targetSubstationId ?? '').trim()
+  if (!actorSubstation || actorSubstation !== targetSubstation) {
     throw new Error('Cannot manage user outside assigned substation.')
   }
 }

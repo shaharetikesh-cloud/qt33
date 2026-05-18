@@ -6,6 +6,7 @@ import {
   loadActorProfile,
   verifyFirebaseTokenFromRequest,
 } from '../_shared/auth.ts'
+import { requiresProfileSubstation, toBigintId } from '../_shared/substationIds.ts'
 
 type CreateUserBody = {
   email?: string
@@ -39,8 +40,17 @@ Deno.serve(async (request) => {
 
     const body = (await request.json()) as CreateUserBody
     const role = normalizeRole(body.role)
-    const substationId = body.substationId || null
-    assertScopedAccess(actor, substationId, role)
+    let substationId: number | null = null
+
+    if (requiresProfileSubstation(role)) {
+      try {
+        substationId = toBigintId(body.substationId, 'substation_id')
+      } catch {
+        return jsonResponse(400, { error: 'Please select a valid substation.' })
+      }
+    }
+
+    assertScopedAccess(actor, substationId === null ? null : String(substationId), role)
 
     const email = String(body.email || '').trim().toLowerCase()
     const password = String(body.password || '')
@@ -102,7 +112,11 @@ Deno.serve(async (request) => {
       .single()
 
     if (error) {
-      return jsonResponse(400, { error: error.message })
+      const message = String(error.message || '')
+      if (message.toLowerCase().includes('bigint')) {
+        return jsonResponse(400, { error: 'Please select a valid substation.' })
+      }
+      return jsonResponse(400, { error: message })
     }
 
     return jsonResponse(200, {
