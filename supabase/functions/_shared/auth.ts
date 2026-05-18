@@ -15,6 +15,8 @@ export type ActorProfile = {
   auth_user_id: string | null
 }
 
+const MAIN_ADMIN_ROLES = new Set(['super_admin', 'main_admin', 'owner', 'admin'])
+
 export function jsonResponse(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
     status,
@@ -114,7 +116,8 @@ export async function loadActorProfile(uid: string) {
 }
 
 export function assertActorCanManageUsers(actor: ActorProfile) {
-  if (actor.role !== 'super_admin' && actor.role !== 'substation_admin') {
+  const role = String(actor.role || '').trim().toLowerCase()
+  if (!MAIN_ADMIN_ROLES.has(role) && role !== 'substation_admin') {
     throw new Error('Only admins can manage users.')
   }
 }
@@ -124,15 +127,23 @@ export function assertScopedAccess(
   targetSubstationId: string | null | undefined,
   targetRole: string,
 ) {
-  if (actor.role === 'super_admin') {
+  const role = String(actor.role || '').trim().toLowerCase()
+  if (MAIN_ADMIN_ROLES.has(role)) {
     return
   }
 
-  if (actor.role !== 'substation_admin') {
+  if (role !== 'substation_admin') {
     throw new Error('Only admins can manage users.')
   }
 
-  if (targetRole === 'super_admin' || targetRole === 'substation_admin') {
+  const normalizedTargetRole = String(targetRole || '').trim().toLowerCase()
+  if (
+    normalizedTargetRole === 'super_admin' ||
+    normalizedTargetRole === 'substation_admin' ||
+    normalizedTargetRole === 'main_admin' ||
+    normalizedTargetRole === 'owner' ||
+    normalizedTargetRole === 'admin'
+  ) {
     throw new Error('Substation Admin cannot manage admin roles.')
   }
 

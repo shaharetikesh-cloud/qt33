@@ -526,11 +526,11 @@ export function AuthProvider({ children }) {
 
   const deleteUserByAdmin = useCallback(async (userId) => {
     if (isLocalSqlMode) {
-      return localDeleteUser(userId)
+      return localDeleteUser(userId, profile)
     }
 
     throw new Error('Supabase mode admin user delete UI ajun implement kelela nahi.')
-  }, [])
+  }, [profile])
 
   const changePassword = useCallback(async (currentPassword, newPassword) => {
     if (isLocalSqlMode) {

@@ -1,5 +1,5 @@
 /** Shipped build marker — bump when deploying user-create / substation fixes. */
-export const BUILD_COMMIT = 'substation-uuid-profile-columns-fix'
+export const BUILD_COMMIT = 'admin-hard-delete-user-data-fix'
 
 export const BUILD_MARKER = `Build commit: ${BUILD_COMMIT}`
 

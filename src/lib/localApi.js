@@ -15,6 +15,7 @@ import {
   updatePassword,
   reload,
 } from 'firebase/auth'
+import { adminHardDeleteUser } from './adminDeleteUser'
 import { firebaseAuth } from './firebase'
 import { firebaseApp } from './firebase'
 import { isOfflineLocalSingleUserProfile } from './runtimeConfig'
@@ -884,12 +885,12 @@ export async function localDeleteUser(userId, actor = null) {
   }
 
   if (isAdminFunctionsEnabled()) {
-    return invokeAdminFunction('admin-disable-user', { userId })
+    return adminHardDeleteUser(userId, actor)
   }
 
-  const { error } = await supabase.from('profiles').update({ is_active: false }).eq('id', userId)
-  if (error) throw error
-  return { message: 'User deactivated.' }
+  throw new Error(
+    'Set VITE_SUPABASE_ADMIN_FUNCTIONS=true and deploy admin-delete-user edge function.',
+  )
 }
 
 export async function localResetUserPassword(userId, temporaryPassword) {

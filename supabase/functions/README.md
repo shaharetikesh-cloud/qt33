@@ -3,6 +3,7 @@
 ## Functions
 
 - `admin-create-user`
+- `admin-delete-user`
 - `admin-disable-user`
 - `admin-reset-user-password`
 - `delete-my-account` (self-service; session token only — ignores `userId` in body; uses local `./auth.ts` for deploy bundling)
@@ -20,11 +21,14 @@ All functions:
 - `SUPABASE_URL`
 - `SUPABASE_SERVICE_ROLE_KEY`
 - `FIREBASE_WEB_API_KEY`
+- `FIREBASE_SERVICE_ACCOUNT_JSON` (required for admin hard-delete Firebase Auth removal)
+- `FIREBASE_PROJECT_ID` (optional if present in service account JSON)
 
 ## Deploy
 
 ```bash
 supabase functions deploy admin-create-user
+supabase functions deploy admin-delete-user
 supabase functions deploy admin-disable-user
 supabase functions deploy admin-reset-user-password
 supabase functions deploy delete-my-account

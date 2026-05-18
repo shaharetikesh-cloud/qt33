@@ -1,5 +1,5 @@
 /** Shipped build marker — bump when deploying user-create / substation fixes. */
-export const BUILD_COMMIT = 'main-admin-rt-on-global-access-fix'
+export const BUILD_COMMIT = 'admin-hard-delete-user-data-fix'
 
 export const BUILD_MARKER = `Build commit: ${BUILD_COMMIT}`
 

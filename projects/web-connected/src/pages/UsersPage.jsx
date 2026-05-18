@@ -1,4 +1,5 @@
 import { startTransition, useEffect, useMemo, useState } from 'react'
+import AdminDeleteUserModal from '../components/AdminDeleteUserModal'
 import { useAuth } from '../context/AuthContext'
 import { alertDetailSaved } from '../lib/detailSavedAlert'
 import { localListSubstationsForProfiles } from '../lib/localApi'
@@ -71,6 +72,8 @@ export default function UsersPage() {
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [editingUser, setEditingUser] = useState(null)
+  const [deleteTargetUser, setDeleteTargetUser] = useState(null)
+  const [deleteBusy, setDeleteBusy] = useState(false)
   const [form, setForm] = useState(() => buildFormState(null, ''))
 
   const actorProfileSubstationId = useMemo(() => {
@@ -314,23 +317,29 @@ export default function UsersPage() {
     }
   }
 
-  async function handleDeleteUser(user) {
-    const confirmed = window.confirm(
-      `${user.username} ha user soft delete karaycha ka?`,
-    )
-
-    if (!confirmed) {
+  function handleDeleteUser(user) {
+    if (String(profile?.id) === String(user.id)) {
+      setError('Swatacha account Users page varun delete karu shakat nahi.')
       return
     }
+    setDeleteTargetUser(user)
+  }
 
+  async function handleConfirmDeleteUser(user) {
+    setDeleteBusy(true)
+    setError('')
     try {
-      await deleteUserByAdmin(user.id)
-      setStatus('User soft delete zala.')
+      const result = await deleteUserByAdmin(user.id)
+      const warning = result?.firebaseWarning ? ` ${result.firebaseWarning}` : ''
+      setStatus((result?.message || 'User आणि related data कायमचे delete zale.') + warning)
       startTransition(() => {
         setUsers((current) => current.filter((item) => item.id !== user.id))
       })
+      setDeleteTargetUser(null)
     } catch (deleteError) {
       setError(deleteError.message)
+    } finally {
+      setDeleteBusy(false)
     }
   }
 
@@ -789,6 +798,18 @@ export default function UsersPage() {
           </>
         ) : null}
       </section>
+
+      <AdminDeleteUserModal
+        open={Boolean(deleteTargetUser)}
+        user={deleteTargetUser}
+        busy={deleteBusy || authBusy}
+        onClose={() => {
+          if (!deleteBusy) {
+            setDeleteTargetUser(null)
+          }
+        }}
+        onConfirm={handleConfirmDeleteUser}
+      />
     </div>
   )
 }
