@@ -23,6 +23,10 @@ import {
 } from '../lib/substationIds'
 import { isValidRealEmail } from '../lib/userEmail'
 import { isOfflineLocalSingleUserProfile } from '../lib/runtimeConfig'
+import {
+  buildSubstationNameMap,
+  getSubstationDisplayName,
+} from '../lib/substationDisplay'
 
 const defaultFilters = {
   search: '',
@@ -160,6 +164,10 @@ export default function UsersPage() {
 
   const assignableSubstations = useMemo(
     () => substations.filter((item) => isValidUuid(String(item.id || ''))),
+    [substations],
+  )
+  const substationNameById = useMemo(
+    () => buildSubstationNameMap(substations),
     [substations],
   )
 
@@ -915,7 +923,7 @@ export default function UsersPage() {
                       <td>{user.full_name || '-'}</td>
                       <td>{user.mobile || user.phone || '-'}</td>
                       <td>{getRoleLabel(user.role)}</td>
-                      <td>{user.substation_name || user.substation_id || '-'}</td>
+                      <td>{getSubstationDisplayName(user, substationNameById)}</td>
                       <td>{user.is_active ? 'Active' : 'Inactive'}</td>
                       <td>{user.created_by_name || user.created_by || '-'}</td>
                       <td>{user.created_at || '-'}</td>

@@ -505,10 +505,14 @@ export async function localListUsers(filters = {}) {
     mappings: mappingsForAccess,
   })
 
+  const actorSubstationId =
+    role === 'substation_admin' ? String(actor?.substation_id || '').trim() : ''
+  const listSubstationFilter = String(filters.substationId || actorSubstationId || '').trim()
+
   let query = supabase.from('profiles').select('*', { count: 'exact' }).order('updated_at', { ascending: false })
   if (filters.role) query = query.eq('role', filters.role)
   if (filters.status) query = query.eq('is_active', filters.status === 'active')
-  if (filters.substationId) query = query.eq('substation_id', filters.substationId)
+  if (listSubstationFilter) query = query.eq('substation_id', listSubstationFilter)
   if (filters.search) query = query.or(`full_name.ilike.%${filters.search}%,email.ilike.%${filters.search}%,username.ilike.%${filters.search}%`)
   const page = filters.page || 1
   const pageSize = filters.pageSize || 20
@@ -518,40 +522,25 @@ export async function localListUsers(filters = {}) {
   let users = await applyMonthlyAutoDisable(data ?? [])
 
   if (actor && role !== 'super_admin') {
-    const actorProfileId = String(actor?.id || '').trim()
-    const actorAuthUserId = String(actor?.auth_user_id || actor?.firebase_uid || '').trim()
-    const actorEmail = String(actor?.email || '').trim().toLowerCase()
-
     users = users.filter((user) => {
+      const userSubstationId = String(user?.substation_id || '').trim()
+      const userRole = normalizeAccessRole(user?.role)
+
       if (role === 'substation_admin') {
-        const creatorCandidates = [
-          user?.created_by_profile_id,
-          user?.createdByProfileId,
-          user?.created_by_auth_user_id,
-          user?.createdByAuthUserId,
-          user?.parent_admin_id,
-          user?.parentAdminId,
-          user?.created_by,
-          user?.createdBy,
-          user?.created_by_email,
-          user?.createdByEmail,
-        ]
-          .map((value) => String(value || '').trim().toLowerCase())
-          .filter(Boolean)
-        const matchesCreator =
-          (actorProfileId && creatorCandidates.includes(actorProfileId.toLowerCase())) ||
-          (actorAuthUserId && creatorCandidates.includes(actorAuthUserId.toLowerCase())) ||
-          (actorEmail && creatorCandidates.includes(actorEmail))
-        if (!matchesCreator) {
+        const scopeId = String(listSubstationFilter || actorSubstationId || '').trim()
+        if (!scopeId) {
           return false
         }
+        if (userRole === 'super_admin') {
+          return false
+        }
+        return userSubstationId === scopeId
       }
 
-      const substationId = String(user?.substation_id || '').trim()
-      if (!substationId) {
-        return role === 'substation_admin' ? normalizeAccessRole(user?.role) !== 'super_admin' : true
+      if (!userSubstationId) {
+        return true
       }
-      return Array.isArray(allowedSubstationIds) ? allowedSubstationIds.includes(substationId) : false
+      return Array.isArray(allowedSubstationIds) ? allowedSubstationIds.includes(userSubstationId) : false
     })
   }
 
