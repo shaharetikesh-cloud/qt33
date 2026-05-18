@@ -196,9 +196,10 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     setSupabaseAccessTokenProvider(async ({ forceRefresh = false } = {}) => {
       if (!firebaseAuth?.currentUser) {
-        return ''
+        return null
       }
-      return firebaseAuth.currentUser.getIdToken(Boolean(forceRefresh))
+      const token = await firebaseAuth.currentUser.getIdToken(Boolean(forceRefresh))
+      return String(token || '').trim() || null
     })
   }, [])
 

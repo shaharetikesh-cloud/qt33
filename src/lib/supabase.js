@@ -2,13 +2,14 @@ import { createClient } from '@supabase/supabase-js'
 import { buildMissingEnvError, getMissingEnvKeys } from './envConfig'
 import { firebaseAuth } from './firebase'
 import { isOfflineLocalSingleUserProfile } from './runtimeConfig'
+import { normalizeAuthToken } from './authHeaders'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
 const missingSupabaseEnv = getMissingEnvKeys('supabase')
 
 let accessTokenProvider = null
-let resolvingAccessToken = false
+let resolvingAccessToken = null
 
 export function setSupabaseAccessTokenProvider(provider) {
   accessTokenProvider = provider
@@ -16,18 +17,30 @@ export function setSupabaseAccessTokenProvider(provider) {
 
 export async function getSupabaseAccessToken({ forceRefresh = false } = {}) {
   if (!accessTokenProvider) {
-    return ''
+    return null
   }
+
   if (resolvingAccessToken) {
-    return ''
+    try {
+      return normalizeAuthToken(await resolvingAccessToken)
+    } catch {
+      return null
+    }
   }
+
+  resolvingAccessToken = (async () => {
+    try {
+      const raw = await accessTokenProvider({ forceRefresh })
+      return normalizeAuthToken(raw)
+    } catch {
+      return null
+    }
+  })()
+
   try {
-    resolvingAccessToken = true
-    return (await accessTokenProvider({ forceRefresh })) || ''
-  } catch {
-    return ''
+    return await resolvingAccessToken
   } finally {
-    resolvingAccessToken = false
+    resolvingAccessToken = null
   }
 }
 
@@ -47,12 +60,14 @@ export const supabaseConfigError =
 export const supabase =
   !supabaseConfigError && !isOfflineLocalSingleUserProfile
     ? createClient(supabaseUrl, supabaseAnonKey, {
-      accessToken: async () => getSupabaseAccessToken(),
+      accessToken: async () => {
+        const token = await getSupabaseAccessToken()
+        return token || undefined
+      },
       global: {
         fetch: async (url, options = {}) => {
           const token = await getSupabaseAccessToken()
           const headers = new Headers(options.headers || {})
-          // Keep firebase token on custom header for optional backend diagnostics/bridge.
           if (token && !headers.has('x-firebase-auth')) {
             headers.set('x-firebase-auth', token)
           }

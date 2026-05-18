@@ -1,5 +1,5 @@
 /** Shipped build marker — bump when deploying user-create / substation fixes. */
-export const BUILD_COMMIT = 'signup-phone-column-schema-fix'
+export const BUILD_COMMIT = 'empty-jwt-login-auth-header-fix'
 
 export const BUILD_MARKER = `Build commit: ${BUILD_COMMIT}`
 

@@ -181,7 +181,7 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     setSupabaseAccessTokenProvider(async () => {
       if (!firebaseAuth?.currentUser) {
-        return ''
+        return null
       }
       return firebaseAuth.currentUser.getIdToken()
     })

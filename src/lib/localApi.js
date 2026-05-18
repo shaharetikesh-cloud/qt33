@@ -56,10 +56,13 @@ const MASTER_COLLECTION_KEYS = ['divisions', 'feeders', 'batterySets', 'transfor
 const recentWriteFingerprintByScope = new Map()
 const DUPLICATE_WRITE_WINDOW_MS = 1500
 
-async function getAuthToken() {
+async function getAuthToken({ forceRefresh = false } = {}) {
   const user = firebaseAuth?.currentUser
-  if (!user) return ''
-  return user.getIdToken()
+  if (!user) {
+    return null
+  }
+  const token = await user.getIdToken(Boolean(forceRefresh))
+  return String(token || '').trim() || null
 }
 
 function isAdminFunctionsEnabled() {
@@ -366,7 +369,11 @@ export async function localSignIn(credentials) {
     await signOut(firebaseAuth)
     throw new Error('Email verify kara. Login purvi verification required aahe.')
   }
-  const token = await result.user.getIdToken()
+  const token = await getAuthToken({ forceRefresh: true })
+  if (!token) {
+    await signOut(firebaseAuth)
+    throw new Error('Login session not ready. Please try again.')
+  }
   let profile = await ensureProfileForFirebaseUser(result.user, { emailVerified: true })
   profile = await applySubstationAdminSessionRepair(profile)
   if (profile?.id) {

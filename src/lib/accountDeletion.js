@@ -1,5 +1,6 @@
 import { deleteUser } from 'firebase/auth'
 import { Preferences } from '@capacitor/preferences'
+import { authHeader } from './authHeaders'
 import { firebaseAuth } from './firebase'
 import { supabase } from './supabase'
 import { isAdminRole } from './rbac'
@@ -64,7 +65,7 @@ async function invokeDeleteMyAccountEdgeFunction(firebaseIdToken) {
   const response = await fetch(functionUrl, {
     method: 'POST',
     headers: {
-      Authorization: `Bearer ${firebaseIdToken}`,
+      ...authHeader(firebaseIdToken),
       apikey: anonKey,
       'Content-Type': 'application/json',
     },
@@ -254,7 +255,10 @@ export async function deleteMyAccount(profile) {
 
   assertSelfDeleteAllowed(profile)
 
-  const token = await user.getIdToken()
+  const token = String((await user.getIdToken(true)) || '').trim()
+  if (!token) {
+    throw new Error('Login session not ready. Please try again.')
+  }
 
   try {
     return await invokeDeleteMyAccountEdgeFunction(token)
@@ -266,11 +270,10 @@ export async function deleteMyAccount(profile) {
 
   if (supabase) {
     try {
+      const invokeHeaders = authHeader(token)
       const { data, error } = await supabase.functions.invoke(DELETE_ACCOUNT_FUNCTION_NAME, {
         body: {},
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+        headers: Object.keys(invokeHeaders).length ? invokeHeaders : undefined,
       })
 
       if (!error && data?.ok) {
