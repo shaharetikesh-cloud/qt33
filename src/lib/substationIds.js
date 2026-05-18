@@ -1,5 +1,10 @@
 import { ROLE_KEYS, isMainAdminRole } from './rbac'
 import { supabase } from './supabase'
+import {
+  NO_SUBSTATION_FOR_ADMIN_MESSAGE,
+  SUBSTATION_NOT_LINKED_MESSAGE,
+  listOwnedSubstationsForActor,
+} from './substationAssignment'
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -11,30 +16,30 @@ export function isUuidLike(value) {
   return UUID_PATTERN.test(String(value || '').trim())
 }
 
-export function toBigintId(value, fieldName = 'substation_id') {
+export function toSubstationUuid(value, fieldName = 'substation_id') {
   if (value === null || value === undefined || value === '') {
     return null
   }
 
   const normalized = String(value).trim()
-  if (isUuidLike(normalized)) {
+  const lowered = normalized.toLowerCase()
+  if (lowered === 'all' || lowered === 'none') {
     throw new Error(INVALID_SUBSTATION_MAPPING_MESSAGE)
   }
 
-  const numeric = Number(normalized)
-  if (!Number.isSafeInteger(numeric) || numeric <= 0) {
-    throw new Error(`${fieldName} must be numeric bigint. Received ${value}`)
+  if (!isUuidLike(normalized)) {
+    throw new Error(`${fieldName} must be a substation UUID. Received ${value}`)
   }
 
-  return numeric
+  return normalized
 }
 
-/** Final guard before profiles.substation_id insert/update (never sends UUID to Postgres). */
+/** Final guard before profiles.substation_id insert/update. */
 export function assertProfileSubstationIdForWrite(value, fieldName = 'profiles.substation_id') {
   if (value === null || value === undefined || value === '') {
     return null
   }
-  return toBigintId(value, fieldName)
+  return toSubstationUuid(value, fieldName)
 }
 
 export function requiresProfileSubstation(role) {
@@ -45,33 +50,25 @@ export function requiresProfileSubstation(role) {
 export function normalizeSubstationRecordForProfile(substation = {}) {
   const recordId = String(substation.id || substation.recordId || '').trim()
   const candidates = [
+    ['id', substation.id],
+    ['recordId', substation.recordId],
     ['substation_id', substation.substation_id],
     ['substationId', substation.substationId],
-    ['legacy_id', substation.legacy_id],
-    ['legacyId', substation.legacyId],
+    ['profileSubstationId', substation.profileSubstationId],
   ]
 
-  if (recordId && !isUuidLike(recordId)) {
-    candidates.unshift(['id', recordId])
-  }
-
-  const code = String(substation.code || '').trim()
-  if (/^\d+$/.test(code)) {
-    candidates.push(['code', code])
-  }
-
-  for (const [fieldName, value] of candidates) {
+  for (const [, value] of candidates) {
     try {
-      const profileSubstationId = toBigintId(value, fieldName)
+      const profileSubstationId = toSubstationUuid(value, 'substation id')
       return {
         ...substation,
-        recordId: recordId || String(profileSubstationId),
+        recordId: recordId || profileSubstationId,
         profileSubstationId,
-        id: String(profileSubstationId),
-        name: substation.name || substation.code || `Substation ${profileSubstationId}`,
+        id: profileSubstationId,
+        name: substation.name || substation.code || 'Substation',
       }
     } catch {
-      // Try the next candidate field.
+      // Try next candidate.
     }
   }
 
@@ -84,14 +81,14 @@ export function normalizeSubstationRecordForProfile(substation = {}) {
   }
 }
 
-export function resolveActorProfileSubstationId(profile, substations = []) {
+export async function resolveActorProfileSubstationId(profile, substations = []) {
   const raw = profile?.substation_id ?? profile?.substationId
   if (raw === null || raw === undefined || raw === '') {
     return null
   }
 
   try {
-    return toBigintId(raw, 'substation_id')
+    return toSubstationUuid(raw, 'substation_id')
   } catch {
     const normalized = String(raw).trim()
     const match = substations.find(
@@ -101,11 +98,16 @@ export function resolveActorProfileSubstationId(profile, substations = []) {
         String(item.profileSubstationId) === normalized,
     )
 
-    if (match?.profileSubstationId != null) {
+    if (match?.profileSubstationId) {
       return match.profileSubstationId
     }
 
-    throw new Error('Please select a valid substation.')
+    const owned = await listOwnedSubstationsForActor(profile)
+    if (owned.length === 1) {
+      return owned[0].profileSubstationId
+    }
+
+    return null
   }
 }
 
@@ -114,9 +116,18 @@ export function resolveProfileSubstationIdForSubmit({
   substationId,
   actorSubstationId,
   isMainAdmin,
+  isSubstationAdmin,
 }) {
   if (!requiresProfileSubstation(role)) {
     return null
+  }
+
+  if (isSubstationAdmin) {
+    const actorId = toSubstationUuid(actorSubstationId, 'substation_id')
+    if (!actorId) {
+      throw new Error(SUBSTATION_NOT_LINKED_MESSAGE)
+    }
+    return actorId
   }
 
   const rawValue = isMainAdmin ? substationId : actorSubstationId
@@ -124,7 +135,7 @@ export function resolveProfileSubstationIdForSubmit({
     throw new Error('Please select a valid substation.')
   }
 
-  return toBigintId(rawValue, 'substation_id')
+  return toSubstationUuid(rawValue, 'substation_id')
 }
 
 export function formatUserManagementError(error) {
@@ -135,13 +146,21 @@ export function formatUserManagementError(error) {
 
   if (
     message === INVALID_SUBSTATION_MAPPING_MESSAGE ||
+    message === SUBSTATION_NOT_LINKED_MESSAGE ||
+    message === NO_SUBSTATION_FOR_ADMIN_MESSAGE ||
+    message.includes('must be a substation UUID') ||
     message.includes('must be numeric bigint') ||
-    message.toLowerCase().includes('invalid input syntax for type bigint') ||
-    message.toLowerCase().includes('invalid input syntax for type integer')
+    message.toLowerCase().includes('invalid input syntax for type uuid') ||
+    message.toLowerCase().includes('invalid input syntax for type bigint')
   ) {
-    return message === INVALID_SUBSTATION_MAPPING_MESSAGE
-      ? message
-      : 'Please select a valid substation.'
+    if (
+      message === SUBSTATION_NOT_LINKED_MESSAGE ||
+      message === NO_SUBSTATION_FOR_ADMIN_MESSAGE ||
+      message === INVALID_SUBSTATION_MAPPING_MESSAGE
+    ) {
+      return message
+    }
+    return 'Please select a valid substation.'
   }
 
   return message
@@ -158,18 +177,18 @@ export async function listSubstationsForProfileAssignment(localListSubstations) 
       const mapped = []
       for (const row of data) {
         try {
-          const profileSubstationId = toBigintId(row.id, 'substation id')
+          const profileSubstationId = toSubstationUuid(row.id, 'substation id')
           mapped.push({
             recordId: String(row.id),
             profileSubstationId,
-            id: String(profileSubstationId),
-            name: row.name || row.code || `Substation ${profileSubstationId}`,
+            id: profileSubstationId,
+            name: row.name || row.code || 'Substation',
             code: row.code || '',
             division: row.division || '',
             location: row.location || '',
           })
         } catch {
-          // Skip rows that are not numeric-backed substations.
+          // Skip invalid rows.
         }
       }
 

@@ -1,12 +1,18 @@
 import { startTransition, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { alertDetailSaved } from '../lib/detailSavedAlert'
-import { localListSubstationsForProfiles } from '../lib/localApi'
+import {
+  ensureSubstationAdminReadyForUserCreate,
+  linkSubstationAdminToSubstation,
+  localListSubstationsForProfiles,
+  repairAllSubstationAdminProfiles,
+} from '../lib/localApi'
 import {
   ROLE_KEYS,
   getAssignableRolesForActor,
   getDefaultUserFormState,
   getRoleLabel,
+  isSubstationAdminRole,
 } from '../lib/rbac'
 import {
   formatUserManagementError,
@@ -51,8 +57,10 @@ export default function UsersPage() {
     updateUserByAdmin,
     resetUserPasswordByAdmin,
     deleteUserByAdmin,
+    refreshProfile,
   } = useAuth()
   const actorRole = profile?.role || ''
+  const isSubstationAdmin = isSubstationAdminRole(actorRole)
   const availableRoleOptions = useMemo(
     () => getAssignableRolesForActor(actorRole),
     [actorRole],
@@ -72,14 +80,61 @@ export default function UsersPage() {
   const [status, setStatus] = useState('')
   const [editingUser, setEditingUser] = useState(null)
   const [form, setForm] = useState(() => buildFormState(null, ''))
+  const [actorProfileSubstationId, setActorProfileSubstationId] = useState('')
+  const [substationLinkNotice, setSubstationLinkNotice] = useState('')
+  const [ownedSubstationsChoice, setOwnedSubstationsChoice] = useState([])
+  const [pendingLinkSubstationId, setPendingLinkSubstationId] = useState('')
+  const [repairingLinks, setRepairingLinks] = useState(false)
 
-  const actorProfileSubstationId = useMemo(() => {
-    try {
-      return String(resolveActorProfileSubstationId(profile, substations) || '')
-    } catch {
-      return ''
+  useEffect(() => {
+    let active = true
+
+    async function syncActorSubstation() {
+      if (!profile) {
+        if (active) {
+          setActorProfileSubstationId('')
+        }
+        return
+      }
+
+      if (isSubstationAdmin) {
+        const ready = await ensureSubstationAdminReadyForUserCreate(profile)
+        if (!active) {
+          return
+        }
+        if (ready.ok) {
+          setActorProfileSubstationId(String(ready.substationId || ''))
+          setSubstationLinkNotice('')
+          setOwnedSubstationsChoice([])
+          return
+        }
+        setActorProfileSubstationId('')
+        setSubstationLinkNotice(ready.message || '')
+        setOwnedSubstationsChoice(
+          ready.status === 'multiple' ? ready.ownedSubstations || [] : [],
+        )
+        return
+      }
+
+      try {
+        const resolved = await resolveActorProfileSubstationId(profile, substations)
+        if (active) {
+          setActorProfileSubstationId(String(resolved || ''))
+          setSubstationLinkNotice('')
+        }
+      } catch {
+        if (active) {
+          setActorProfileSubstationId('')
+        }
+      }
     }
-  }, [profile, substations])
+
+    void syncActorSubstation()
+
+    return () => {
+      active = false
+    }
+  }, [profile, isSubstationAdmin, substations])
 
   const assignableSubstations = useMemo(
     () => substations.filter((item) => item.profileSubstationId != null),
@@ -192,11 +247,25 @@ export default function UsersPage() {
 
     let profileSubstationId = null
     try {
+      if (isSubstationAdmin) {
+        const ready = await ensureSubstationAdminReadyForUserCreate(profile)
+        if (!ready.ok) {
+          setSaving(false)
+          setError(formatUserManagementError(new Error(ready.message)))
+          if (ready.status === 'multiple') {
+            setOwnedSubstationsChoice(ready.ownedSubstations || [])
+          }
+          return
+        }
+        setActorProfileSubstationId(String(ready.substationId || ''))
+      }
+
       profileSubstationId = resolveProfileSubstationIdForSubmit({
         role: form.role,
         substationId: form.substationId,
         actorSubstationId: actorProfileSubstationId,
         isMainAdmin,
+        isSubstationAdmin,
       })
     } catch (validationError) {
       setSaving(false)
@@ -314,6 +383,42 @@ export default function UsersPage() {
     }
   }
 
+  async function handleLinkOwnedSubstation() {
+    if (!pendingLinkSubstationId) {
+      setError('Please select your substation to link.')
+      return
+    }
+
+    setSaving(true)
+    setError('')
+    try {
+      const repair = await linkSubstationAdminToSubstation(profile, pendingLinkSubstationId)
+      await refreshProfile()
+      setActorProfileSubstationId(String(repair.substationId || pendingLinkSubstationId))
+      setOwnedSubstationsChoice([])
+      setSubstationLinkNotice('')
+      setStatus('Your substation is now linked to this account.')
+    } catch (linkError) {
+      setError(formatUserManagementError(linkError))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleRepairAllSubstationAdmins() {
+    setRepairingLinks(true)
+    setError('')
+    try {
+      const results = await repairAllSubstationAdminProfiles(profile)
+      const repairedCount = results.filter((item) => item.status === 'repaired').length
+      setStatus(`Substation link repair complete. ${repairedCount} admin profile(s) updated.`)
+    } catch (repairError) {
+      setError(repairError.message)
+    } finally {
+      setRepairingLinks(false)
+    }
+  }
+
   async function handleDeleteUser(user) {
     const confirmed = window.confirm(
       `${user.username} ha user soft delete karaycha ka?`,
@@ -375,6 +480,60 @@ export default function UsersPage() {
       {error ? (
         <section className="callout danger-callout">
           <p>{error}</p>
+        </section>
+      ) : null}
+
+      {substationLinkNotice ? (
+        <section className="callout">
+          <p>{substationLinkNotice}</p>
+          {ownedSubstationsChoice.length ? (
+            <div className="inline-actions" style={{ marginTop: '0.75rem' }}>
+              <select
+                value={pendingLinkSubstationId}
+                onChange={(event) => setPendingLinkSubstationId(event.target.value)}
+              >
+                <option value="">Select your substation</option>
+                {ownedSubstationsChoice.map((substation) => (
+                  <option
+                    key={substation.profileSubstationId || substation.id}
+                    value={String(substation.profileSubstationId || substation.id)}
+                  >
+                    {substation.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="primary-button"
+                disabled={saving}
+                onClick={() => void handleLinkOwnedSubstation()}
+              >
+                Link substation
+              </button>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {isMainAdmin ? (
+        <section className="content-card">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">Repair</p>
+              <h2>Substation admin link backfill</h2>
+            </div>
+          </div>
+          <p className="muted-copy">
+            One-time repair: link substation_admin profiles to their owned substation when exactly one match exists.
+          </p>
+          <button
+            type="button"
+            className="ghost-light-button"
+            disabled={repairingLinks}
+            onClick={() => void handleRepairAllSubstationAdmins()}
+          >
+            {repairingLinks ? 'Repairing...' : 'Run substation link repair'}
+          </button>
         </section>
       ) : null}
 
@@ -517,15 +676,15 @@ export default function UsersPage() {
               <label htmlFor="user-substation">Assigned Substation</label>
               <select
                 id="user-substation"
-                value={isMainAdmin ? form.substationId : actorProfileSubstationId}
+                value={isSubstationAdmin ? actorProfileSubstationId : form.substationId}
                 onChange={(event) =>
                   setForm((current) => ({
                     ...current,
                     substationId: event.target.value,
                   }))
                 }
-                disabled={!isMainAdmin}
-                required={requiresProfileSubstation(form.role)}
+                disabled={!isMainAdmin || isSubstationAdmin}
+                required={isMainAdmin && requiresProfileSubstation(form.role)}
               >
                 <option value="">Select substation</option>
                 {assignableSubstations.map((substation) => (
@@ -538,7 +697,7 @@ export default function UsersPage() {
                 ))}
               </select>
               {!assignableSubstations.length ? (
-                <p className="muted-copy">No numeric substation mapping available.</p>
+                <p className="muted-copy">No substations available in public.substations.</p>
               ) : null}
             </div>
           </div>

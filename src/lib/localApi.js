@@ -36,9 +36,16 @@ import {
   normalizeAccessRole,
 } from './substationAccess'
 import {
+  assignProfileSubstation,
+  mirrorSubstationToPublic,
+  repairSubstationAdminProfile,
+  repairAllSubstationAdminProfiles,
+  ensureSubstationAdminReadyForUserCreate,
+} from './substationAssignment'
+import {
   assertProfileSubstationIdForWrite,
+  isUuidLike,
   listSubstationsForProfileAssignment,
-  normalizeSubstationRecordForProfile,
   requiresProfileSubstation,
 } from './substationIds'
 
@@ -73,10 +80,6 @@ function logColumnTypeMismatch(context, error, extra = {}) {
   })
 }
 
-function isNumericId(value) {
-  return /^\d+$/.test(String(value || '').trim())
-}
-
 function logWritePayload(table, operation, payload, watchedFields = []) {
   const entries = Object.entries(payload || {}).map(([field, value]) => ({
     field,
@@ -91,10 +94,6 @@ function logWritePayload(table, operation, payload, watchedFields = []) {
     operation,
     fields: filteredEntries,
   })
-}
-
-function assertNumericSubstationIdOrThrow(value, context) {
-  assertProfileSubstationIdForWrite(value, context)
 }
 
 async function invokeAdminFunction(name, payload) {
@@ -298,12 +297,25 @@ async function ensureProfileForFirebaseUser(user, options = {}) {
   return inserted
 }
 
+async function applySubstationAdminSessionRepair(profile) {
+  if (!profile || normalizeAccessRole(profile?.role) !== 'substation_admin') {
+    return profile
+  }
+  const currentId = String(profile?.substation_id || '').trim()
+  if (currentId && isUuidLike(currentId)) {
+    return profile
+  }
+  const repair = await repairSubstationAdminProfile(profile)
+  return repair.profile || profile
+}
+
 export async function fetchLocalSession() {
   if (!firebaseAuth?.currentUser || !supabase) {
     return { session: null, profile: null }
   }
   const token = await getAuthToken()
-  const profile = await ensureProfileForFirebaseUser(firebaseAuth.currentUser)
+  let profile = await ensureProfileForFirebaseUser(firebaseAuth.currentUser)
+  profile = await applySubstationAdminSessionRepair(profile)
   return {
     session: { token, user: firebaseAuth.currentUser },
     profile: profile || null,
@@ -346,7 +358,8 @@ export async function localSignIn(credentials) {
     throw new Error('Email verify kara. Login purvi verification required aahe.')
   }
   const token = await result.user.getIdToken()
-  const profile = await ensureProfileForFirebaseUser(result.user, { emailVerified: true })
+  let profile = await ensureProfileForFirebaseUser(result.user, { emailVerified: true })
+  profile = await applySubstationAdminSessionRepair(profile)
   if (profile?.id) {
     await supabase
       .from('profiles')
@@ -576,8 +589,39 @@ export async function localListSubstationsForProfiles() {
   return listSubstationsForProfileAssignment(() => localListSubstations({ actor: null }))
 }
 
+export {
+  repairSubstationAdminProfile,
+  repairAllSubstationAdminProfiles,
+  ensureSubstationAdminReadyForUserCreate,
+}
+
+export async function linkSubstationAdminToSubstation(actor, substationId) {
+  return repairSubstationAdminProfile(actor, {
+    selectedSubstationId: substationId,
+    force: true,
+  })
+}
+
 export async function localCreateUser(data, actor = null) {
-  const profileSubstationId = buildProfileSubstationPayload(data.role, data.substationId)
+  let actorForCreate = actor
+  if (actor && normalizeAccessRole(actor?.role) === 'substation_admin') {
+    const { ensureSubstationAdminReadyForUserCreate } = await import('./substationAssignment')
+    const ready = await ensureSubstationAdminReadyForUserCreate(actor)
+    if (!ready.ok) {
+      throw new Error(ready.message || 'Substation link required before creating users.')
+    }
+    actorForCreate = ready.profile
+    if (!data.substationId && ready.substationId) {
+      data = { ...data, substationId: ready.substationId }
+    }
+  }
+
+  const profileSubstationId = buildProfileSubstationPayload(
+    data.role,
+    normalizeAccessRole(actorForCreate?.role) === 'substation_admin'
+      ? actorForCreate?.substation_id || data.substationId
+      : data.substationId,
+  )
 
   if (isAdminFunctionsEnabled()) {
     const payload = await invokeAdminFunction('admin-create-user', {
@@ -1040,85 +1084,31 @@ export async function localCreateSubstation(data, actor = null) {
   ])
   const savedRow = await localSaveByScope('substations', payload)
   const row = null
+  const effectiveSubstationId = row?.id || savedRow?.id
 
+  let publicSubstation = null
+  if (supabase && effectiveSubstationId) {
+    try {
+      publicSubstation = await mirrorSubstationToPublic(savedRow || row || {}, actor)
+    } catch (mirrorError) {
+      console.warn('[substation:mirror:public]', mirrorError?.message || mirrorError)
+    }
+  }
+
+  const publicSubstationId = String(publicSubstation?.id || effectiveSubstationId || '').trim()
   const actorRole = normalizeAccessRole(actor?.role)
   const actorSubstationId = String(actor?.substation_id || actor?.substationId || '').trim()
-  const effectiveSubstationId = row?.id || savedRow?.id
-  let resolvedSubstationIdForProfile = null
-  try {
-    resolvedSubstationIdForProfile = normalizeSubstationRecordForProfile(
-      savedRow || row || {},
-    ).profileSubstationId
-  } catch {
-    resolvedSubstationIdForProfile = null
-  }
-  if (resolvedSubstationIdForProfile != null) {
-    resolvedSubstationIdForProfile = String(resolvedSubstationIdForProfile)
-  } else {
-    resolvedSubstationIdForProfile = ''
-  }
 
-  if (effectiveSubstationId && !resolvedSubstationIdForProfile) {
-    console.warn('[schema:type-mismatch]', {
-      context: 'substation-create-profile-link',
-      message:
-        'Substation saved with non-numeric local id; skipping profiles.substation_id update to avoid bigint cast failure.',
-      substationIdCandidate: String(effectiveSubstationId),
-      parent_admin_id: String(savedRow?.parent_admin_id || ''),
-      parent_admin_typeof: typeof savedRow?.parent_admin_id,
+  if (
+    actorRole === 'substation_admin' &&
+    actor?.id &&
+    publicSubstationId &&
+    isUuidLike(publicSubstationId) &&
+    (!actorSubstationId || actorSubstationId === publicSubstationId)
+  ) {
+    await assignProfileSubstation(actor, publicSubstationId, {
+      force: !actorSubstationId,
     })
-  }
-  if (actorRole === 'substation_admin' && !actorSubstationId && effectiveSubstationId) {
-    const actorUserId = actorAuthUserId
-    let updateResult = null
-
-    if (actorUserId && resolvedSubstationIdForProfile) {
-      const profileSubstationId = assertProfileSubstationIdForWrite(
-        resolvedSubstationIdForProfile,
-        'profiles.substation_id',
-      )
-      logWritePayload(
-        'profiles',
-        'update(substation_id by auth_user_id)',
-        {
-          auth_user_id: actorUserId,
-          substation_id: profileSubstationId,
-          parent_admin_id: savedRow?.parent_admin_id || null,
-        },
-        ['auth_user_id', 'substation_id', 'parent_admin_id'],
-      )
-      updateResult = await supabase
-        .from('profiles')
-        .update({ substation_id: profileSubstationId })
-        .eq('auth_user_id', actorUserId)
-        .select('id')
-    }
-
-    if ((!updateResult?.data || !updateResult.data.length) && actorEmail && resolvedSubstationIdForProfile) {
-      const profileSubstationId = assertProfileSubstationIdForWrite(
-        resolvedSubstationIdForProfile,
-        'profiles.substation_id',
-      )
-      logWritePayload(
-        'profiles',
-        'update(substation_id by email)',
-        {
-          email: actorEmail,
-          substation_id: profileSubstationId,
-          parent_admin_id: savedRow?.parent_admin_id || null,
-        },
-        ['email', 'substation_id', 'parent_admin_id'],
-      )
-      updateResult = await supabase
-        .from('profiles')
-        .update({ substation_id: profileSubstationId })
-        .ilike('email', actorEmail)
-        .select('id')
-    }
-
-    if (updateResult?.error) {
-      throw updateResult.error
-    }
   }
 
   if (supabase && navigator.onLine && effectiveSubstationId) {

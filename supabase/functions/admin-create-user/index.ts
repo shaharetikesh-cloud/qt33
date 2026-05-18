@@ -44,7 +44,7 @@ Deno.serve(async (request) => {
 
     const body = (await request.json()) as CreateUserBody
     const role = normalizeRole(body.role)
-    let substationId: number | null = null
+    let substationId: string | null = null
 
     if (requiresProfileSubstation(role)) {
       try {
