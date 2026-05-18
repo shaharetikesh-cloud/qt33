@@ -5,6 +5,7 @@ import { normalizeAccessRole } from './substationAccess'
 import {
   assertProfileSubstationIdForWrite,
   isUuidLike,
+  validUuidOrNull,
 } from './substationIds'
 
 export const SUBSTATION_NOT_LINKED_MESSAGE =
@@ -32,13 +33,14 @@ function normalizePayload(row = {}) {
 
 export function isSubstationOwnedByActor(substation = {}, actor = {}) {
   const { profileId, authUserId, email } = extractActorIds(actor)
+  const actorProfileUuid = validUuidOrNull(profileId)
   const row = normalizePayload(substation)
-  const ownerProfileId = String(
-    row.owner_profile_id || row.ownerProfileId || '',
-  ).trim()
-  const createdByProfileId = String(
-    row.created_by_profile_id || row.createdByProfileId || '',
-  ).trim()
+  const ownerProfileId = validUuidOrNull(
+    String(row.owner_profile_id || row.ownerProfileId || ''),
+  )
+  const createdByProfileId = validUuidOrNull(
+    String(row.created_by_profile_id || row.createdByProfileId || ''),
+  )
   const createdByAuthUserId = String(
     row.created_by_auth_user_id ||
       row.createdByAuthUserId ||
@@ -47,15 +49,16 @@ export function isSubstationOwnedByActor(substation = {}, actor = {}) {
       '',
   ).trim()
   const createdByEmail = String(row.created_by_email || row.createdByEmail || '').trim().toLowerCase()
-  const parentAdminId = String(row.parent_admin_id || row.parentAdminId || '').trim()
+  const parentAdminId = validUuidOrNull(
+    String(row.parent_admin_id || row.parentAdminId || ''),
+  )
 
   return Boolean(
-    (profileId &&
-      (ownerProfileId === profileId ||
-        createdByProfileId === profileId ||
-        parentAdminId === profileId)) ||
-      (authUserId &&
-        (createdByAuthUserId === authUserId || parentAdminId === authUserId)) ||
+    (actorProfileUuid &&
+      (ownerProfileId === actorProfileUuid ||
+        createdByProfileId === actorProfileUuid ||
+        parentAdminId === actorProfileUuid)) ||
+      (authUserId && createdByAuthUserId === authUserId) ||
       (email && createdByEmail && createdByEmail === email),
   )
 }
@@ -79,15 +82,16 @@ export async function listOwnedSubstationsFromPublic(actor) {
   }
 
   const { profileId, authUserId } = extractActorIds(actor)
-  if (!profileId && !authUserId) {
+  const profileUuid = validUuidOrNull(profileId)
+  if (!profileUuid && !authUserId) {
     return []
   }
 
   const filters = []
-  if (profileId) {
-    filters.push(`owner_profile_id.eq.${profileId}`)
-    filters.push(`created_by_profile_id.eq.${profileId}`)
-    filters.push(`parent_admin_id.eq.${profileId}`)
+  if (profileUuid) {
+    filters.push(`owner_profile_id.eq.${profileUuid}`)
+    filters.push(`created_by_profile_id.eq.${profileUuid}`)
+    filters.push(`parent_admin_id.eq.${profileUuid}`)
   }
   if (authUserId) {
     filters.push(`created_by_auth_user_id.eq.${authUserId}`)
@@ -156,6 +160,16 @@ export function buildPublicSubstationInsertRow(localRecord = {}, actor = {}) {
     throw new Error('Substation id must be a UUID before cloud profile assignment.')
   }
 
+  const ownerProfileUuid = validUuidOrNull(
+    String(row.owner_profile_id || row.ownerProfileId || ''),
+  )
+  const createdByProfileUuid = validUuidOrNull(
+    String(row.created_by_profile_id || row.createdByProfileId || ''),
+  )
+  const parentAdminUuid = validUuidOrNull(
+    String(row.parent_admin_id || row.parentAdminId || ''),
+  )
+
   const insertRow = {
     id: substationId,
     name: String(row.name || row.code || 'Substation').trim() || 'Substation',
@@ -165,19 +179,22 @@ export function buildPublicSubstationInsertRow(localRecord = {}, actor = {}) {
     district: String(row.district || '').trim() || null,
     circle: String(row.circle || '').trim() || null,
     is_active: row.is_active !== false,
+    created_by_auth_user_id: authUserId || null,
     metadata: {
       omName: row.omName || '',
       subDivisionName: row.subDivisionName || '',
+      legacy_profile_id: profileId || '',
     },
   }
 
-  if (profileId) {
-    insertRow.owner_profile_id = profileId
-    insertRow.created_by_profile_id = profileId
-    insertRow.parent_admin_id = profileId
+  if (ownerProfileUuid) {
+    insertRow.owner_profile_id = ownerProfileUuid
   }
-  if (authUserId) {
-    insertRow.created_by_auth_user_id = authUserId
+  if (createdByProfileUuid) {
+    insertRow.created_by_profile_id = createdByProfileUuid
+  }
+  if (parentAdminUuid) {
+    insertRow.parent_admin_id = parentAdminUuid
   }
 
   return insertRow

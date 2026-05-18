@@ -42,6 +42,7 @@ import {
   isUuidLike,
   listSubstationsForProfileAssignment,
   requiresProfileSubstation,
+  validUuidOrNull,
 } from './substationIds'
 
 const MASTER_COLLECTION_KEYS = ['divisions', 'feeders', 'batterySets', 'transformers']
@@ -763,10 +764,12 @@ export async function localCreateSubstation(data, actor = null) {
   ).trim()
   const payload = {
     ...data,
-    created_by_profile_id: actorProfileId || null,
+    created_by_profile_id: validUuidOrNull(actorProfileId),
     created_by_auth_user_id: actorAuthUserId,
     parent_admin_id:
-      normalizeAccessRole(actor?.role) === 'substation_admin' ? actorProfileId || null : null,
+      normalizeAccessRole(actor?.role) === 'substation_admin'
+        ? validUuidOrNull(actorProfileId)
+        : null,
   }
   const savedRow = await localSaveByScope('substations', payload)
   const publicSubstation = supabase

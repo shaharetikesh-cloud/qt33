@@ -16,6 +16,15 @@ export function isValidUuid(value) {
   return typeof value === 'string' && UUID_PATTERN.test(value.trim())
 }
 
+/** profiles.id is bigint — only pass true UUID strings into uuid columns. */
+export function validUuidOrNull(value) {
+  if (typeof value !== 'string') {
+    return null
+  }
+  const normalized = value.trim()
+  return UUID_PATTERN.test(normalized) ? normalized : null
+}
+
 export function isUuidLike(value) {
   return isValidUuid(String(value || '').trim())
 }

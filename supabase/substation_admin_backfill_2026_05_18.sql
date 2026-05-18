@@ -1,27 +1,27 @@
 -- One-time backfill: link substation_admin profiles to owned public.substations (UUID).
--- Run in Supabase SQL Editor after verifying column types are uuid.
+-- profiles.id is bigint — do NOT join on owner_profile_id = p.id when p.id is numeric.
+-- Use created_by_auth_user_id (Firebase uid text) as the safe ownership link.
 
 -- Preview admins missing substation_id
-select p.id, p.email, p.role, p.substation_id
+select p.id, p.email, p.role, p.substation_id, p.firebase_uid, p.auth_user_id
 from public.profiles p
 where p.role = 'substation_admin'
   and p.substation_id is null;
 
--- Preview owned substations per admin (adjust if your ownership columns differ)
+-- Preview owned substations via auth uid (safe)
 select
   p.id as profile_id,
   p.email,
   s.id as substation_id,
-  s.name
+  s.name,
+  s.created_by_auth_user_id
 from public.profiles p
 join public.substations s
-  on s.owner_profile_id = p.id
-  or s.created_by_profile_id = p.id
-  or s.parent_admin_id = p.id
+  on s.created_by_auth_user_id = coalesce(nullif(trim(p.auth_user_id), ''), nullif(trim(p.firebase_uid), ''))
 where p.role = 'substation_admin'
   and p.substation_id is null;
 
--- Safe backfill only when exactly one owned substation exists
+-- Safe backfill: exactly one substation per admin matched by firebase/auth uid
 with candidates as (
   select
     p.id as profile_id,
@@ -29,11 +29,10 @@ with candidates as (
     count(distinct s.id) as owned_count
   from public.profiles p
   join public.substations s
-    on s.owner_profile_id = p.id
-    or s.created_by_profile_id = p.id
-    or s.parent_admin_id = p.id
+    on s.created_by_auth_user_id = coalesce(nullif(trim(p.auth_user_id), ''), nullif(trim(p.firebase_uid), ''))
   where p.role = 'substation_admin'
     and p.substation_id is null
+    and coalesce(nullif(trim(p.auth_user_id), ''), nullif(trim(p.firebase_uid), '')) is not null
   group by p.id
 )
 update public.profiles p

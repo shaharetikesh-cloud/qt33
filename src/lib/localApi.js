@@ -47,6 +47,7 @@ import {
   isUuidLike,
   listSubstationsForProfileAssignment,
   requiresProfileSubstation,
+  validUuidOrNull,
 } from './substationIds'
 
 const MASTER_COLLECTION_KEYS = ['divisions', 'feeders', 'batterySets', 'transformers']
@@ -696,8 +697,11 @@ export async function localCreateUser(data, actor = null) {
     role,
     is_active: isActive,
     substation_id: profileSubstationId,
-    created_by_profile_id: actor?.id || null,
-    parent_admin_id: normalizeAccessRole(actor?.role) === 'substation_admin' ? actor?.id || null : null,
+    created_by_profile_id: validUuidOrNull(String(actor?.id || '')),
+    parent_admin_id:
+      normalizeAccessRole(actor?.role) === 'substation_admin'
+        ? validUuidOrNull(String(actor?.id || ''))
+        : null,
   }
   assertProfileSubstationIdForWrite(profileRow.substation_id, 'profiles.substation_id')
   logWritePayload('profiles', 'insert', profileRow, [
@@ -1067,12 +1071,12 @@ export async function localCreateSubstation(data, actor = null) {
     ...data,
     created_by: actorAuthUserId || actorProfileId || '',
     createdBy: actorAuthUserId || actorProfileId || '',
-    created_by_profile_id: actorProfileId || null,
+    created_by_profile_id: validUuidOrNull(actorProfileId),
     created_by_auth_user_id: actorAuthUserId,
     created_by_email: actorEmail || '',
     parent_admin_id:
       normalizeAccessRole(actor?.role) === 'substation_admin'
-        ? actorProfileId || actorAuthUserId || null
+        ? validUuidOrNull(actorProfileId)
         : null,
   }
   logWritePayload('substations', 'insert(local-scope)', payload, [
