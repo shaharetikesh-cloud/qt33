@@ -1,5 +1,5 @@
 /** Shipped build marker — bump when deploying user-create / substation fixes. */
-export const BUILD_COMMIT = '081ee3b+substation-auto-link'
+export const BUILD_COMMIT = 'substation-uuid-create-user-fix'
 
 export const BUILD_MARKER = `Build commit: ${BUILD_COMMIT}`
 

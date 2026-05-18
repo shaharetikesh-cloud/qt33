@@ -12,8 +12,12 @@ const UUID_PATTERN =
 export const INVALID_SUBSTATION_MAPPING_MESSAGE =
   'Invalid substation mapping. Please refresh substations or contact admin.'
 
+export function isValidUuid(value) {
+  return typeof value === 'string' && UUID_PATTERN.test(value.trim())
+}
+
 export function isUuidLike(value) {
-  return UUID_PATTERN.test(String(value || '').trim())
+  return isValidUuid(String(value || '').trim())
 }
 
 export function toSubstationUuid(value, fieldName = 'substation_id') {
@@ -27,8 +31,8 @@ export function toSubstationUuid(value, fieldName = 'substation_id') {
     throw new Error(INVALID_SUBSTATION_MAPPING_MESSAGE)
   }
 
-  if (!isUuidLike(normalized)) {
-    throw new Error(`${fieldName} must be a substation UUID. Received ${value}`)
+  if (!isValidUuid(normalized)) {
+    throw new Error('Please select a valid substation.')
   }
 
   return normalized
@@ -47,37 +51,34 @@ export function requiresProfileSubstation(role) {
   return !isMainAdminRole(normalized) && normalized !== ROLE_KEYS.SUPER_ADMIN
 }
 
-export function normalizeSubstationRecordForProfile(substation = {}) {
-  const recordId = String(substation.id || substation.recordId || '').trim()
-  const candidates = [
-    ['id', substation.id],
-    ['recordId', substation.recordId],
-    ['substation_id', substation.substation_id],
-    ['substationId', substation.substationId],
-    ['profileSubstationId', substation.profileSubstationId],
-  ]
+export function mapPublicSubstationRow(row) {
+  const id = String(row?.id || '').trim()
+  if (!isValidUuid(id)) {
+    return null
+  }
+  return {
+    id,
+    name: row.name || row.code || 'Substation',
+    code: row.code || '',
+    division: row.division || '',
+    location: row.location || '',
+  }
+}
 
-  for (const [, value] of candidates) {
-    try {
-      const profileSubstationId = toSubstationUuid(value, 'substation id')
-      return {
-        ...substation,
-        recordId: recordId || profileSubstationId,
-        profileSubstationId,
-        id: profileSubstationId,
-        name: substation.name || substation.code || 'Substation',
-      }
-    } catch {
-      // Try next candidate.
+export function normalizeSubstationRecordForProfile(substation = {}) {
+  const id = String(substation.id || substation.recordId || '').trim()
+  if (isValidUuid(id)) {
+    return {
+      ...substation,
+      id,
+      name: substation.name || substation.code || 'Substation',
     }
   }
 
   return {
     ...substation,
-    recordId,
-    profileSubstationId: null,
-    id: recordId,
-    name: substation.name || substation.code || recordId || 'Substation',
+    id: '',
+    name: substation.name || substation.code || 'Substation',
   }
 }
 
@@ -91,20 +92,14 @@ export async function resolveActorProfileSubstationId(profile, substations = [])
     return toSubstationUuid(raw, 'substation_id')
   } catch {
     const normalized = String(raw).trim()
-    const match = substations.find(
-      (item) =>
-        item.recordId === normalized ||
-        String(item.id) === normalized ||
-        String(item.profileSubstationId) === normalized,
-    )
-
-    if (match?.profileSubstationId) {
-      return match.profileSubstationId
+    const match = substations.find((item) => String(item.id) === normalized)
+    if (match?.id && isValidUuid(match.id)) {
+      return match.id
     }
 
     const owned = await listOwnedSubstationsForActor(profile)
-    if (owned.length === 1) {
-      return owned[0].profileSubstationId
+    if (owned.length === 1 && isValidUuid(owned[0].id)) {
+      return owned[0].id
     }
 
     return null
@@ -130,8 +125,16 @@ export function resolveProfileSubstationIdForSubmit({
     return actorId
   }
 
-  const rawValue = isMainAdmin ? substationId : actorSubstationId
-  if (rawValue === null || rawValue === undefined || String(rawValue).trim() === '') {
+  if (isMainAdmin) {
+    const selected = toSubstationUuid(substationId, 'substation_id')
+    if (!selected) {
+      throw new Error('Please select a valid substation.')
+    }
+    return selected
+  }
+
+  const rawValue = substationId || actorSubstationId
+  if (!rawValue || !String(rawValue).trim()) {
     throw new Error('Please select a valid substation.')
   }
 
@@ -148,10 +151,8 @@ export function formatUserManagementError(error) {
     message === INVALID_SUBSTATION_MAPPING_MESSAGE ||
     message === SUBSTATION_NOT_LINKED_MESSAGE ||
     message === NO_SUBSTATION_FOR_ADMIN_MESSAGE ||
-    message.includes('must be a substation UUID') ||
-    message.includes('must be numeric bigint') ||
-    message.toLowerCase().includes('invalid input syntax for type uuid') ||
-    message.toLowerCase().includes('invalid input syntax for type bigint')
+    message === 'Please select a valid substation.' ||
+    message.includes('must be numeric bigint')
   ) {
     if (
       message === SUBSTATION_NOT_LINKED_MESSAGE ||
@@ -174,23 +175,9 @@ export async function listSubstationsForProfileAssignment(localListSubstations) 
       .order('name')
 
     if (!error && Array.isArray(data) && data.length) {
-      const mapped = []
-      for (const row of data) {
-        try {
-          const profileSubstationId = toSubstationUuid(row.id, 'substation id')
-          mapped.push({
-            recordId: String(row.id),
-            profileSubstationId,
-            id: profileSubstationId,
-            name: row.name || row.code || 'Substation',
-            code: row.code || '',
-            division: row.division || '',
-            location: row.location || '',
-          })
-        } catch {
-          // Skip invalid rows.
-        }
-      }
+      const mapped = data
+        .map((row) => mapPublicSubstationRow(row))
+        .filter(Boolean)
 
       if (mapped.length) {
         return mapped
@@ -201,5 +188,5 @@ export async function listSubstationsForProfileAssignment(localListSubstations) 
   const rows = await localListSubstations()
   return rows
     .map((row) => normalizeSubstationRecordForProfile(row))
-    .filter((row) => row.profileSubstationId != null)
+    .filter((row) => isValidUuid(row.id))
 }

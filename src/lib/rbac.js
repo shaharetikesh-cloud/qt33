@@ -49,6 +49,8 @@ const LEGACY_ROLE_ALIASES = {
   admin: ROLE_KEYS.SUBSTATION_ADMIN,
   user: ROLE_KEYS.NORMAL_USER,
   substation_user: ROLE_KEYS.NORMAL_USER,
+  main_admin: ROLE_KEYS.SUPER_ADMIN,
+  owner: ROLE_KEYS.SUPER_ADMIN,
 }
 
 function normalizeBoolean(value, fallback = false) {

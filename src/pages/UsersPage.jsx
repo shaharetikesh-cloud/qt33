@@ -16,7 +16,7 @@ import {
 } from '../lib/rbac'
 import {
   formatUserManagementError,
-  isUuidLike,
+  isValidUuid,
   requiresProfileSubstation,
   resolveActorProfileSubstationId,
   resolveProfileSubstationIdForSubmit,
@@ -137,7 +137,7 @@ export default function UsersPage() {
   }, [profile, isSubstationAdmin, substations])
 
   const assignableSubstations = useMemo(
-    () => substations.filter((item) => item.profileSubstationId != null),
+    () => substations.filter((item) => isValidUuid(String(item.id || ''))),
     [substations],
   )
 
@@ -276,12 +276,18 @@ export default function UsersPage() {
     const substationIdForApi =
       profileSubstationId === null ? null : String(profileSubstationId)
 
+    const selectedSubstation = assignableSubstations.find(
+      (item) => String(item.id) === String(form.substationId),
+    )
+
     if (import.meta.env.DEV) {
       console.debug('[create-user:substation]', {
-        selectedSubstationRaw: form.substationId,
+        selectedSubstationId: form.substationId,
+        selectedSubstation,
+        isValidUuid: isValidUuid(String(form.substationId || '')),
         profileSubstationId,
-        typeofProfileSubstationId: typeof profileSubstationId,
-        isUuid: isUuidLike(form.substationId),
+        isMainAdmin,
+        isSubstationAdmin,
       })
     }
 
@@ -495,8 +501,8 @@ export default function UsersPage() {
                 <option value="">Select your substation</option>
                 {ownedSubstationsChoice.map((substation) => (
                   <option
-                    key={substation.profileSubstationId || substation.id}
-                    value={String(substation.profileSubstationId || substation.id)}
+                    key={substation.id}
+                    value={String(substation.id)}
                   >
                     {substation.name}
                   </option>
@@ -688,10 +694,7 @@ export default function UsersPage() {
               >
                 <option value="">Select substation</option>
                 {assignableSubstations.map((substation) => (
-                  <option
-                    key={substation.recordId || substation.profileSubstationId}
-                    value={String(substation.profileSubstationId)}
-                  >
+                  <option key={substation.id} value={substation.id}>
                     {substation.name}
                   </option>
                 ))}
@@ -817,8 +820,8 @@ export default function UsersPage() {
               <option value="">All visible substations</option>
               {assignableSubstations.map((substation) => (
                 <option
-                  key={substation.recordId || substation.profileSubstationId}
-                  value={String(substation.profileSubstationId)}
+                  key={substation.id}
+                  value={String(substation.id)}
                 >
                   {substation.name}
                 </option>

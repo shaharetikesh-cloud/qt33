@@ -5,12 +5,12 @@ import {
   jsonResponse,
   loadActorProfile,
   verifyFirebaseTokenFromRequest,
-} from '../_shared/auth.ts'
+} from './auth.ts'
 import {
   INVALID_SUBSTATION_MAPPING_MESSAGE,
   assertProfileSubstationIdForWrite,
   requiresProfileSubstation,
-} from '../_shared/substationIds.ts'
+} from './substationIds.ts'
 
 type CreateUserBody = {
   email?: string
