@@ -17,7 +17,12 @@ import {
   getEmployeePrintLines,
   safeText,
 } from './reportFormats'
-import { resolveTimeRange } from './timeRange'
+import {
+  formatMinutesToHHMM,
+  isValidNumericEntry,
+  resolveTimeRange,
+  sortInterruptionEntries,
+} from './timeRange'
 import {
   buildOperatorRowBadges,
   buildOperatorShiftOverrides,
@@ -904,14 +909,15 @@ export function buildInterruptionAnalytics(interruptionRows = [], feeders = []) 
     const summaryMap = DAILY_ANALYTICS_FAULT_TYPES.reduce((summary, faultType) => {
       const rowsByType = feederInterruptions.filter((row) => row.eventType === faultType)
       const count = rowsByType.length
-      const hours = rowsByType.reduce(
-        (total, row) => total + getNumericValue(row.durationHours),
+      const minutes = rowsByType.reduce(
+        (total, row) => total + getNumericValue(row.durationMinutes),
         0,
       )
 
       summary[faultType] = {
         count,
-        hours: Number(hours.toFixed(2)),
+        minutes,
+        timeLabel: formatMinutesToHHMM(minutes),
       }
 
       return summary
@@ -921,8 +927,8 @@ export function buildInterruptionAnalytics(interruptionRows = [], feeders = []) 
       (total, faultType) => total + summaryMap[faultType].count,
       0,
     )
-    const totalHours = DAILY_ANALYTICS_FAULT_TYPES.reduce(
-      (total, faultType) => total + summaryMap[faultType].hours,
+    const totalMinutes = DAILY_ANALYTICS_FAULT_TYPES.reduce(
+      (total, faultType) => total + summaryMap[faultType].minutes,
       0,
     )
 
@@ -932,7 +938,8 @@ export function buildInterruptionAnalytics(interruptionRows = [], feeders = []) 
       feederName: feeder.name,
       summaryMap,
       totalCount,
-      totalHours: Number(totalHours.toFixed(2)),
+      totalMinutes,
+      totalTimeLabel: formatMinutesToHHMM(totalMinutes),
     }
   })
 }
@@ -948,7 +955,11 @@ export function buildUnitsAnalytics(feeders = [], feederSummaries = []) {
       openingUnit === null || closingUnit === null
         ? null
         : Number((getNumericValue(closingUnit) - getNumericValue(openingUnit)).toFixed(2))
-    const consumption = computeConsumption(summary.units, mf)
+    const hasValidConsumption =
+      summary.openingKwh !== null &&
+      summary.closingKwh !== null &&
+      Number.isFinite(Number(summary.units))
+    const consumption = hasValidConsumption ? computeConsumption(summary.units, mf) : null
     const difference = computeDifference(consumption, expectedUnit)
     const percentage = computePercentage(difference, expectedUnit)
 
@@ -973,15 +984,17 @@ export function buildUnitsAnalytics(feeders = [], feederSummaries = []) {
 export function buildLoadAnalytics(feeders = [], feederSummaries = []) {
   return feeders.map((feeder, index) => {
     const summary = getScopedFeederSummary(feeder, feederSummaries)
+    const maxLoad = isValidNumericEntry(summary.maxLoad) ? getNumericValue(summary.maxLoad) : null
+    const minLoad = isValidNumericEntry(summary.minLoad) ? getNumericValue(summary.minLoad) : null
 
     return {
       id: `load-summary-${feeder.id}`,
       srNo: index + 1,
       feederName: feeder.name,
-      maxLoad: summary.maxLoad ?? 0,
-      maxLoadTime: summary.maxLoadHour || '-',
-      minLoad: summary.minLoad ?? 0,
-      minLoadTime: summary.minLoadHour || '-',
+      maxLoad,
+      maxLoadTime: maxLoad === null ? '-' : summary.maxLoadHour || '-',
+      minLoad,
+      minLoadTime: minLoad === null ? '-' : summary.minLoadHour || '-',
     }
   })
 }
@@ -993,17 +1006,25 @@ function buildInterruptionAnalyticsFootRows(interruptionRows = []) {
 
   const summaryMap = DAILY_ANALYTICS_FAULT_TYPES.reduce((summary, faultType) => {
     summary[faultType] = interruptionRows.reduce(
-      (totals, row) => ({
-        count: totals.count + getNumericValue(row.summaryMap?.[faultType]?.count),
-        hours: Number(
-          (totals.hours + getNumericValue(row.summaryMap?.[faultType]?.hours)).toFixed(2),
-        ),
-      }),
-      { count: 0, hours: 0 },
+      (totals, row) => {
+        const minutes = totals.minutes + getNumericValue(row.summaryMap?.[faultType]?.minutes)
+
+        return {
+          count: totals.count + getNumericValue(row.summaryMap?.[faultType]?.count),
+          minutes,
+          timeLabel: formatMinutesToHHMM(minutes),
+        }
+      },
+      { count: 0, minutes: 0, timeLabel: formatMinutesToHHMM(0) },
     )
 
     return summary
   }, {})
+
+  const totalMinutes = interruptionRows.reduce(
+    (total, row) => total + getNumericValue(row.totalMinutes),
+    0,
+  )
 
   return [
     {
@@ -1015,11 +1036,8 @@ function buildInterruptionAnalyticsFootRows(interruptionRows = []) {
         (total, row) => total + getNumericValue(row.totalCount),
         0,
       ),
-      totalHours: Number(
-        interruptionRows
-          .reduce((total, row) => total + getNumericValue(row.totalHours), 0)
-          .toFixed(2),
-      ),
+      totalMinutes,
+      totalTimeLabel: formatMinutesToHHMM(totalMinutes),
     },
   ]
 }
@@ -1036,34 +1054,34 @@ function buildDailyAnalyticsCsvRows({
       'Sr.No': row.srNo,
       'Feeder Name': row.feederName,
       'SD No': row.summaryMap.SD.count,
-      'SD Time': row.summaryMap.SD.hours,
+      'SD Time': row.summaryMap.SD.timeLabel,
       'LS No': row.summaryMap.LS.count,
-      'LS Time': row.summaryMap.LS.hours,
+      'LS Time': row.summaryMap.LS.timeLabel,
       'BD No': row.summaryMap.BD.count,
-      'BD Time': row.summaryMap.BD.hours,
+      'BD Time': row.summaryMap.BD.timeLabel,
       'OC No': row.summaryMap.OC.count,
-      'OC Time': row.summaryMap.OC.hours,
+      'OC Time': row.summaryMap.OC.timeLabel,
       'EF No': row.summaryMap.EF.count,
-      'EF Time': row.summaryMap.EF.hours,
+      'EF Time': row.summaryMap.EF.timeLabel,
       'Total No': row.totalCount,
-      'Total Time': row.totalHours,
+      'Total Time': row.totalTimeLabel,
     })),
     ...interruptionFootRows.map((row) => ({
       Section: 'Interruption Table',
       'Sr.No': row.srNo,
       'Feeder Name': row.feederName,
       'SD No': row.summaryMap.SD.count,
-      'SD Time': row.summaryMap.SD.hours,
+      'SD Time': row.summaryMap.SD.timeLabel,
       'LS No': row.summaryMap.LS.count,
-      'LS Time': row.summaryMap.LS.hours,
+      'LS Time': row.summaryMap.LS.timeLabel,
       'BD No': row.summaryMap.BD.count,
-      'BD Time': row.summaryMap.BD.hours,
+      'BD Time': row.summaryMap.BD.timeLabel,
       'OC No': row.summaryMap.OC.count,
-      'OC Time': row.summaryMap.OC.hours,
+      'OC Time': row.summaryMap.OC.timeLabel,
       'EF No': row.summaryMap.EF.count,
-      'EF Time': row.summaryMap.EF.hours,
+      'EF Time': row.summaryMap.EF.timeLabel,
       'Total No': row.totalCount,
-      'Total Time': row.totalHours,
+      'Total Time': row.totalTimeLabel,
     })),
     ...unitRows.map((row) => ({
       Section: 'Units / Consumption / Loss-Profit Table',
@@ -1169,17 +1187,17 @@ export function buildDailyLogAnalyticsReport({
           srNo: row.srNo,
           feederName: row.feederName,
           sdNo: row.summaryMap.SD.count,
-          sdTime: row.summaryMap.SD.hours,
+          sdTime: row.summaryMap.SD.timeLabel,
           lsNo: row.summaryMap.LS.count,
-          lsTime: row.summaryMap.LS.hours,
+          lsTime: row.summaryMap.LS.timeLabel,
           bdNo: row.summaryMap.BD.count,
-          bdTime: row.summaryMap.BD.hours,
+          bdTime: row.summaryMap.BD.timeLabel,
           ocNo: row.summaryMap.OC.count,
-          ocTime: row.summaryMap.OC.hours,
+          ocTime: row.summaryMap.OC.timeLabel,
           efNo: row.summaryMap.EF.count,
-          efTime: row.summaryMap.EF.hours,
+          efTime: row.summaryMap.EF.timeLabel,
           totalNo: row.totalCount,
-          totalTime: row.totalHours,
+          totalTime: row.totalTimeLabel,
         })),
       },
       {
@@ -1351,15 +1369,39 @@ function sortByOperationalDate(records = []) {
 }
 
 function extractRecordKwhSummary(record, feederId) {
-  const rows = record?.payload?.manualRows || record?.payload?.rows || []
+  const rows = [...(record?.payload?.manualRows || record?.payload?.rows || [])].sort((left, right) =>
+    String(left?.hour || '').localeCompare(String(right?.hour || '')),
+  )
   const numericRows = rows
     .map((row) => {
-      const rawValue = row?.feederReadings?.[feederId]?.kwh
+      const reading = row?.feederReadings?.[feederId]
+      const rawValue = reading?.kwh
       const numericValue = Number(rawValue)
 
-      return rawValue === '' || rawValue === null || rawValue === undefined || !Number.isFinite(numericValue)
-        ? null
-        : numericValue
+      if (
+        rawValue === '' ||
+        rawValue === null ||
+        rawValue === undefined ||
+        !Number.isFinite(numericValue)
+      ) {
+        return null
+      }
+
+      const metadata = reading?.metadata || {}
+      if (metadata.deleted || metadata.erased) {
+        return null
+      }
+
+      if (
+        numericValue === 0 &&
+        metadata.entryMode !== 'actual' &&
+        metadata.entryMode !== 'manual' &&
+        metadata.sourceType !== 'manual'
+      ) {
+        return null
+      }
+
+      return numericValue
     })
     .filter((value) => value !== null)
 
@@ -1425,10 +1467,14 @@ function buildDailyLogStatsByFeeder(dailyLogRecords, feeders) {
       feederId: summary.feederId,
       feederName: summary.feederName || getFeederName(feeders, summary.feederId, '-'),
       units: getNumericValue(summary.units),
-      minLoad: getNumericValue(summary.minLoad),
-      maxLoad: getNumericValue(summary.maxLoad),
-      minLoadHour: safeText(summary.minLoadHour, '-'),
-      maxLoadHour: safeText(summary.maxLoadHour, '-'),
+      minLoad: isValidNumericEntry(summary.minLoad) ? getNumericValue(summary.minLoad) : null,
+      maxLoad: isValidNumericEntry(summary.maxLoad) ? getNumericValue(summary.maxLoad) : null,
+      minLoadHour: isValidNumericEntry(summary.minLoad)
+        ? safeText(summary.minLoadHour, '-')
+        : '-',
+      maxLoadHour: isValidNumericEntry(summary.maxLoad)
+        ? safeText(summary.maxLoadHour, '-')
+        : '-',
       minVoltage: getNumericValue(summary.minKv),
       maxVoltage: getNumericValue(summary.maxKv),
       meterChangeConsidered: Boolean(summary.meterChangeConsidered),
@@ -1799,17 +1845,17 @@ function buildInterruptionAnalyticsFlatExportRows(interruptionRows = [], interru
     'Sr.No': row.feederName === 'Total' ? 'Total' : row.srNo,
     'Feeder Name': row.feederName,
     'SD No': row.summaryMap.SD.count,
-    'SD Time': row.summaryMap.SD.hours,
+    'SD Time': row.summaryMap.SD.timeLabel,
     'LS No': row.summaryMap.LS.count,
-    'LS Time': row.summaryMap.LS.hours,
+    'LS Time': row.summaryMap.LS.timeLabel,
     'BD No': row.summaryMap.BD.count,
-    'BD Time': row.summaryMap.BD.hours,
+    'BD Time': row.summaryMap.BD.timeLabel,
     'OC No': row.summaryMap.OC.count,
-    'OC Time': row.summaryMap.OC.hours,
+    'OC Time': row.summaryMap.OC.timeLabel,
     'EF No': row.summaryMap.EF.count,
-    'EF Time': row.summaryMap.EF.hours,
+    'EF Time': row.summaryMap.EF.timeLabel,
     'Total No': row.totalCount,
-    'Total Time': row.totalHours,
+    'Total Time': row.totalTimeLabel,
   })
 
   return [...interruptionRows, ...interruptionFootRows].map(mapRow)
@@ -1827,18 +1873,31 @@ function collectFinalizedInterruptionRowsFromDailyLogs(dailyLogRecords, feeders,
   })
   const accumulated = []
   for (const record of dailyLogRecords) {
+    const activeInterruptions = (record?.payload?.interruptions || []).filter(
+      (item) =>
+        !item?.deleted &&
+        !item?.isDeleted &&
+        !item?.is_deleted &&
+        !item?.removed,
+    )
     const derivedState = deriveDailyLogState(
       {
+        operationalDate: record?.operationalDate,
         rows: record?.payload?.manualRows || record?.payload?.rows || [],
-        interruptions: record?.payload?.interruptions || [],
+        interruptions: activeInterruptions,
         meterChangeEvents: record?.payload?.meterChangeEvents || [],
         dayStatus: 'finalized',
       },
       config,
     )
-    accumulated.push(...derivedState.interruptionRows)
+    accumulated.push(
+      ...derivedState.interruptionRows.map((row) => ({
+        ...row,
+        operationalDate: record?.operationalDate,
+      })),
+    )
   }
-  return accumulated
+  return sortInterruptionEntries(accumulated)
 }
 
 /** Column + grouped header layout aligned with DailyLogAnalyticsReportView Section 1 */
@@ -1858,7 +1917,7 @@ function buildGroupedMonthlyInterruptionTableParts() {
         key: `${faultType.toLowerCase()}Time`,
         label: `${faultType} Time`,
         align: 'center',
-        render: (row) => formatNumber(row.summaryMap[faultType].hours),
+        render: (row) => row.summaryMap[faultType].timeLabel,
       },
     ]),
     {
@@ -1868,10 +1927,10 @@ function buildGroupedMonthlyInterruptionTableParts() {
       render: (row) => formatInteger(row.totalCount),
     },
     {
-      key: 'totalHours',
+      key: 'totalTimeLabel',
       label: 'Total Time',
       align: 'center',
-      render: (row) => formatNumber(row.totalHours),
+      render: (row) => row.totalTimeLabel,
     },
   ]
 
@@ -1942,49 +2001,79 @@ export function buildMonthlyReports({
         feederId: summary.feederId,
         feederName: summary.feederName,
         units: getNumericValue(summary.units),
-        minLoad: getNumericValue(summary.minLoad),
-        minLoadHour: safeText(summary.minLoadHour, '-'),
-        maxLoad: getNumericValue(summary.maxLoad),
-        maxLoadHour: safeText(summary.maxLoadHour, '-'),
-        minVoltage: getNumericValue(summary.minKv),
-        maxVoltage: getNumericValue(summary.maxKv),
+        minLoad: isValidNumericEntry(summary.minLoad) ? getNumericValue(summary.minLoad) : null,
+        minLoadHour: isValidNumericEntry(summary.minLoad)
+          ? safeText(summary.minLoadHour, '-')
+          : '-',
+        maxLoad: isValidNumericEntry(summary.maxLoad) ? getNumericValue(summary.maxLoad) : null,
+        maxLoadHour: isValidNumericEntry(summary.maxLoad)
+          ? safeText(summary.maxLoadHour, '-')
+          : '-',
+        minVoltage: isValidNumericEntry(summary.minKv) ? getNumericValue(summary.minKv) : null,
+        maxVoltage: isValidNumericEntry(summary.maxKv) ? getNumericValue(summary.maxKv) : null,
       }))
     }),
     (row) => row.date,
   )
 
   const dailyMinMaxSummaryRows = Object.entries(dailyMinMaxRows).map(([date, rows]) => {
-    const peakRow = rows.reduce((best, row) => (row.maxLoad > best.maxLoad ? row : best), rows[0])
-    const lowRow = rows.reduce((best, row) => (row.minLoad < best.minLoad ? row : best), rows[0])
+    const peakRows = rows.filter((row) => isValidNumericEntry(row.maxLoad))
+    const lowRows = rows.filter((row) => isValidNumericEntry(row.minLoad))
+    const peakRow = peakRows.reduce(
+      (best, row) => (row.maxLoad > best.maxLoad ? row : best),
+      peakRows[0],
+    )
+    const lowRow = lowRows.reduce(
+      (best, row) => (row.minLoad < best.minLoad ? row : best),
+      lowRows[0],
+    )
+    const voltageRows = rows.filter((row) => isValidNumericEntry(row.minVoltage))
 
     return {
       date,
       totalUnits: sum(rows, (row) => row.units),
-      peakLoad: peakRow.maxLoad,
-      peakFeeder: peakRow.feederName,
-      peakHour: peakRow.maxLoadHour,
-      minLoad: lowRow.minLoad,
-      lowFeeder: lowRow.feederName,
-      lowHour: lowRow.minLoadHour,
-      minVoltage: Math.min(...rows.map((row) => row.minVoltage), 0),
-      maxVoltage: Math.max(...rows.map((row) => row.maxVoltage), 0),
+      peakLoad: peakRow?.maxLoad ?? null,
+      peakFeeder: peakRow?.feederName || '-',
+      peakHour: peakRow?.maxLoadHour || '-',
+      minLoad: lowRow?.minLoad ?? null,
+      lowFeeder: lowRow?.feederName || '-',
+      lowHour: lowRow?.minLoadHour || '-',
+      minVoltage: voltageRows.length
+        ? Math.min(...voltageRows.map((row) => row.minVoltage))
+        : null,
+      maxVoltage: voltageRows.length
+        ? Math.max(...rows.map((row) => row.maxVoltage).filter((value) => isValidNumericEntry(value)))
+        : null,
     }
   })
 
   const monthlyMinMaxRows = Object.entries(feederStats).map(([feederKey, rows]) => {
-    const maxRow = rows.reduce((best, row) => (row.maxLoad > best.maxLoad ? row : best), rows[0])
-    const minRow = rows.reduce((best, row) => (row.minLoad < best.minLoad ? row : best), rows[0])
+    const maxRows = rows.filter((row) => isValidNumericEntry(row.maxLoad))
+    const minRows = rows.filter((row) => isValidNumericEntry(row.minLoad))
+    const maxRow = maxRows.reduce(
+      (best, row) => (row.maxLoad > best.maxLoad ? row : best),
+      maxRows[0],
+    )
+    const minRow = minRows.reduce(
+      (best, row) => (row.minLoad < best.minLoad ? row : best),
+      minRows[0],
+    )
+    const voltageRows = rows.filter((row) => isValidNumericEntry(row.minVoltage))
 
     return {
       feederName: rows[0]?.feederName || feederKey,
-      minLoad: minRow.minLoad,
-      minLoadDate: minRow.operationalDate,
-      minLoadHour: minRow.minLoadHour,
-      maxLoad: maxRow.maxLoad,
-      maxLoadDate: maxRow.operationalDate,
-      maxLoadHour: maxRow.maxLoadHour,
-      minVoltage: Math.min(...rows.map((row) => row.minVoltage), 0),
-      maxVoltage: Math.max(...rows.map((row) => row.maxVoltage), 0),
+      minLoad: minRow?.minLoad ?? null,
+      minLoadDate: minRow?.operationalDate || '-',
+      minLoadHour: minRow?.minLoadHour || '-',
+      maxLoad: maxRow?.maxLoad ?? null,
+      maxLoadDate: maxRow?.operationalDate || '-',
+      maxLoadHour: maxRow?.maxLoadHour || '-',
+      minVoltage: voltageRows.length
+        ? Math.min(...voltageRows.map((row) => row.minVoltage))
+        : null,
+      maxVoltage: voltageRows.length
+        ? Math.max(...rows.map((row) => row.maxVoltage).filter((value) => isValidNumericEntry(value)))
+        : null,
     }
   })
 
@@ -2043,12 +2132,19 @@ export function buildMonthlyReports({
     return (summaries.feederSummaries || []).map((summary) => ({
       date: record.operationalDate,
       feederName: summary.feederName || getFeederName(feeders, summary.feederId, '-'),
-      maxLoad: getNumericValue(summary.maxLoad),
-      maxLoadHour: safeText(summary.maxLoadHour, '-'),
-      minLoad: getNumericValue(summary.minLoad),
-      minLoadHour: safeText(summary.minLoadHour, '-'),
+      maxLoad: isValidNumericEntry(summary.maxLoad) ? getNumericValue(summary.maxLoad) : null,
+      maxLoadHour: isValidNumericEntry(summary.maxLoad)
+        ? safeText(summary.maxLoadHour, '-')
+        : '-',
+      minLoad: isValidNumericEntry(summary.minLoad) ? getNumericValue(summary.minLoad) : null,
+      minLoadHour: isValidNumericEntry(summary.minLoad)
+        ? safeText(summary.minLoadHour, '-')
+        : '-',
       averageLoad: average(
-        [{ value: summary.minLoad }, { value: summary.maxLoad }],
+        [
+          { value: isValidNumericEntry(summary.minLoad) ? summary.minLoad : null },
+          { value: isValidNumericEntry(summary.maxLoad) ? summary.maxLoad : null },
+        ],
         (item) => item.value,
       ),
       units: getNumericValue(summary.units),
@@ -2355,7 +2451,7 @@ export function buildMonthlyReports({
           interruptionAnalyticsRows,
           [
             { label: 'Grand Total No', value: formatInteger(grandTotal?.totalCount ?? 0) },
-            { label: 'Grand Total Time', value: formatNumber(grandTotal?.totalHours ?? 0) },
+            { label: 'Grand Total Time', value: grandTotal?.totalTimeLabel || formatMinutesToHHMM(0) },
           ],
           [],
           [

@@ -1,6 +1,10 @@
+import { parseTimeToMinutes } from './interruptionSlots.js'
+
 function padTimePart(value) {
   return String(value).padStart(2, '0')
 }
+
+export { parseTimeToMinutes }
 
 export function normalizeTimeValue(rawValue, { allowTwentyFour = false } = {}) {
   const value = String(rawValue || '').trim()
@@ -45,15 +49,84 @@ export function parseTwentyFourHourTime(rawValue, { allowTwentyFour = false } = 
 }
 
 export function formatDurationClock(totalMinutes) {
+  return formatMinutesToHHMM(totalMinutes, { emptyValue: '' })
+}
+
+export function formatMinutesToHHMM(totalMinutes, { emptyValue = '-' } = {}) {
   const numericValue = Number(totalMinutes)
 
   if (!Number.isFinite(numericValue) || numericValue < 0) {
-    return ''
+    return emptyValue
   }
 
-  const hours = Math.floor(numericValue / 60)
-  const minutes = Math.round(numericValue % 60)
+  const normalizedMinutes = Math.round(numericValue)
+  const hours = Math.floor(normalizedMinutes / 60)
+  const minutes = normalizedMinutes % 60
   return `${padTimePart(hours)}:${padTimePart(minutes)}`
+}
+
+export function calculateDurationMinutes(
+  startTime,
+  endTime,
+  { allowTwentyFourEnd = true, allowMidnightCross = false } = {},
+) {
+  const fromMinutes = parseTwentyFourHourTime(startTime)
+  const toMinutes = parseTwentyFourHourTime(endTime, {
+    allowTwentyFour: allowTwentyFourEnd,
+  })
+
+  if (fromMinutes === null || toMinutes === null) {
+    return null
+  }
+
+  if (toMinutes >= fromMinutes) {
+    return toMinutes - fromMinutes
+  }
+
+  if (allowMidnightCross) {
+    return 24 * 60 - fromMinutes + toMinutes
+  }
+
+  return null
+}
+
+export function isValidNumericEntry(value) {
+  if (value === '' || value === null || value === undefined) {
+    return false
+  }
+
+  const numericValue = Number(value)
+  return Number.isFinite(numericValue)
+}
+
+export function sortInterruptionEntries(entries = [], operationalDate = '') {
+  return [...entries].sort((left, right) => {
+    const leftDate = String(left?.operationalDate || operationalDate || '')
+    const rightDate = String(right?.operationalDate || operationalDate || '')
+    const dateCompare = leftDate.localeCompare(rightDate)
+
+    if (dateCompare !== 0) {
+      return dateCompare
+    }
+
+    const leftStart = parseTimeToMinutes(left?.from_time || left?.fromTime) ?? -1
+    const rightStart = parseTimeToMinutes(right?.from_time || right?.fromTime) ?? -1
+
+    if (leftStart !== rightStart) {
+      return leftStart - rightStart
+    }
+
+    const leftCreatedAt = Date.parse(left?.createdAt || left?.created_at || '')
+    const rightCreatedAt = Date.parse(right?.createdAt || right?.created_at || '')
+    const leftCreated = Number.isFinite(leftCreatedAt) ? leftCreatedAt : 0
+    const rightCreated = Number.isFinite(rightCreatedAt) ? rightCreatedAt : 0
+
+    if (leftCreated !== rightCreated) {
+      return leftCreated - rightCreated
+    }
+
+    return String(left?.id || '').localeCompare(String(right?.id || ''))
+  })
 }
 
 export function getDurationBetweenTimes(

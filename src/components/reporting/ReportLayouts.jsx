@@ -3,6 +3,7 @@ import {
   formatInteger,
   formatNumber,
 } from '../../lib/reportFormats'
+import { formatMinutesToHHMM } from '../../lib/timeRange'
 import {
   MetadataGrid,
   PageBreak,
@@ -543,7 +544,7 @@ export function DailyLogAnalyticsReportView({
         key: `${faultType.toLowerCase()}Time`,
         label: `${faultType} Time`,
         align: 'center',
-        render: (row) => formatNumber(row.summaryMap[faultType].hours),
+        render: (row) => row.summaryMap[faultType].timeLabel,
       },
     ]),
     {
@@ -556,7 +557,7 @@ export function DailyLogAnalyticsReportView({
       key: 'totalHours',
       label: 'Total Time',
       align: 'center',
-      render: (row) => formatNumber(row.totalHours),
+      render: (row) => row.totalTimeLabel || formatMinutesToHHMM(0),
     },
   ]
 
@@ -613,7 +614,7 @@ export function DailyLogAnalyticsReportView({
       key: 'consumption',
       label: 'Consumption',
       align: 'center',
-      render: (row) => formatNumber(row.consumption),
+      render: (row) => (row.consumption === null ? '-' : formatNumber(row.consumption)),
     },
     {
       key: 'expectedUnit',
@@ -646,7 +647,7 @@ export function DailyLogAnalyticsReportView({
       key: 'maxLoad',
       label: 'Max Load',
       align: 'center',
-      render: (row) => formatNumber(row.maxLoad),
+      render: (row) => (row.maxLoad === null ? '-' : formatNumber(row.maxLoad)),
     },
     {
       key: 'maxLoadTime',
@@ -657,7 +658,7 @@ export function DailyLogAnalyticsReportView({
       key: 'minLoad',
       label: 'Min Load',
       align: 'center',
-      render: (row) => formatNumber(row.minLoad),
+      render: (row) => (row.minLoad === null ? '-' : formatNumber(row.minLoad)),
     },
     {
       key: 'minLoadTime',

@@ -5,6 +5,12 @@ import {
   parseTimeToMinutes,
   timeToHourIndex,
 } from './interruptionSlots'
+import {
+  calculateDurationMinutes,
+  formatMinutesToHHMM,
+  isValidNumericEntry,
+  sortInterruptionEntries,
+} from './timeRange'
 
 export const DAILY_LOG_HOURS = Array.from({ length: 25 }, (_, index) =>
   `${String(index).padStart(2, '0')}:00`,
@@ -702,9 +708,56 @@ function compareHourValues(left, right) {
 }
 
 function minutesToDurationLabel(totalMinutes) {
-  const hours = Math.floor(totalMinutes / 60)
-  const minutes = totalMinutes % 60
-  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
+  return formatMinutesToHHMM(totalMinutes, { emptyValue: '00:00' })
+}
+
+function isActiveInterruption(interruption) {
+  if (!interruption) {
+    return false
+  }
+
+  return !(
+    interruption.deleted ||
+    interruption.isDeleted ||
+    interruption.is_deleted ||
+    interruption.removed
+  )
+}
+
+function isValidKwhForConsumption(reading) {
+  if (!reading) {
+    return false
+  }
+
+  const metadata = reading.metadata || {}
+
+  if (metadata.deleted || metadata.erased) {
+    return false
+  }
+
+  const value = numericOrNull(reading.kwh)
+
+  if (value === null) {
+    return false
+  }
+
+  if (isAutoGapFillReading(reading)) {
+    return false
+  }
+
+  const entryMode = String(metadata.entryMode || '')
+  const sourceType = String(metadata.sourceType || '')
+
+  if (
+    value === 0 &&
+    entryMode !== 'actual' &&
+    entryMode !== 'manual' &&
+    sourceType !== 'manual'
+  ) {
+    return false
+  }
+
+  return true
 }
 
 function countDecimalPlaces(value) {
@@ -832,11 +885,7 @@ function findPreviousActualAnchorIndex(rows, feederId, currentRowIndex) {
   for (let rowIndex = currentRowIndex - 1; rowIndex >= 0; rowIndex -= 1) {
     const reading = rows[rowIndex]?.feederReadings?.[feederId]
 
-    if (numericOrNull(reading?.kwh) === null) {
-      continue
-    }
-
-    if ((reading?.metadata?.entryMode || '') === 'estimated') {
+    if (!isValidKwhForConsumption(reading)) {
       continue
     }
 
@@ -1373,11 +1422,12 @@ function findPreviousComparableKwh(rows, feederId, rowIndex, meterChangeEvents) 
 
   for (let previousIndex = rowIndex - 1; previousIndex >= 0; previousIndex -= 1) {
     const previousReading = rows[previousIndex]?.feederReadings?.[feederId]
-    const previousValue = numericOrNull(previousReading?.kwh)
 
-    if (previousValue === null || isAutoGapFillReading(previousReading)) {
+    if (!isValidKwhForConsumption(previousReading)) {
       continue
     }
+
+    const previousValue = numericOrNull(previousReading?.kwh)
 
     const previousSegmentId = getMeterSegmentId(
       feederId,
@@ -1404,7 +1454,7 @@ function validateKwhSequence(rows, feederId, rowIndex, meterChangeEvents) {
   const reading = rows[rowIndex]?.feederReadings?.[feederId]
   const currentValue = numericOrNull(reading?.kwh)
 
-  if (currentValue === null || isAutoGapFillReading(reading)) {
+  if (!isValidKwhForConsumption(reading)) {
     return {
       validationState: 'valid',
       validationMessage: '',
@@ -1466,10 +1516,12 @@ function getFeederKwhAnchors(rows, feederId) {
   return rows
     .map((row) => ({
       hour: row.hour,
+      reading: row.feederReadings?.[feederId],
       value: numericOrNull(row.feederReadings?.[feederId]?.kwh),
       metadata: row.feederReadings?.[feederId]?.metadata || {},
     }))
-    .filter((item) => item.value !== null)
+    .filter((item) => isValidKwhForConsumption(item.reading))
+    .map(({ hour, value, metadata }) => ({ hour, value, metadata }))
     .sort((left, right) => compareHourValues(left.hour, right.hour))
 }
 
@@ -1478,8 +1530,8 @@ function computeMeterAwareConsumption(rows, feederId, meterChangeEvents) {
 
   if (!anchors.length) {
     return {
-      openingKwh: 0,
-      closingKwh: 0,
+      openingKwh: null,
+      closingKwh: null,
       units: 0,
       meterChangeConsidered: false,
     }
@@ -1548,13 +1600,14 @@ function summarizeFeeder(
   )
 
   const ampValues = validLoadRows
-    .map((item) => ({
-      hour: item.row.hour,
-      value: getEffectiveAmpState(item.row, feeder, config).hasValue
-        ? getEffectiveAmpState(item.row, feeder, config).number
-        : null,
-    }))
-    .filter((item) => item.value !== null)
+    .map((item) => {
+      const ampState = getEffectiveAmpState(item.row, feeder, config)
+      return {
+        hour: item.row.hour,
+        value: ampState.hasValue ? ampState.number : null,
+      }
+    })
+    .filter((item) => isValidNumericEntry(item.value))
 
   const kvValues = validLoadRows
     .map((item) => ({
@@ -1613,9 +1666,9 @@ function summarizeFeeder(
     closingKwh,
     units: consumptionMetrics.units,
     meterChangeConsidered: consumptionMetrics.meterChangeConsidered,
-    maxLoad: maxLoad?.value ?? 0,
+    maxLoad: maxLoad?.value ?? null,
     maxLoadHour: maxLoad?.hour || '-',
-    minLoad: minLoad?.value ?? 0,
+    minLoad: minLoad?.value ?? null,
     minLoadHour: minLoad?.hour || '-',
     maxKv: maxKv?.value ?? 0,
     minKv: minKv?.value ?? 0,
@@ -2230,16 +2283,15 @@ export function deriveDailyLogState(form, config) {
     config,
     normalizedMeterChangeEvents,
   )
-  const normalizedInterruptions = (form?.interruptions || [])
-    .filter((item) => item.source !== 'auto')
-    .filter((item) => item.feederId || item.feeder_id)
-    .map((interruption, index) => {
-      const fromMinutes = parseTimeToMinutes(interruption.from_time)
-      const toMinutes = parseTimeToMinutes(interruption.to_time)
+  const normalizedInterruptions = sortInterruptionEntries(
+    (form?.interruptions || [])
+      .filter((item) => item.source !== 'auto')
+      .filter((item) => isActiveInterruption(item))
+      .filter((item) => item.feederId || item.feeder_id),
+    form?.operationalDate || '',
+  ).map((interruption, index) => {
       const durationMinutes =
-        fromMinutes !== null && toMinutes !== null && toMinutes >= fromMinutes
-          ? toMinutes - fromMinutes
-          : 0
+        calculateDurationMinutes(interruption.from_time, interruption.to_time) ?? 0
 
       return {
         ...interruption,
@@ -2321,7 +2373,10 @@ export function deriveDailyLogState(form, config) {
     }
   })
 
-  const allInterruptions = [...normalizedInterruptions, ...autoLsState.autoInterruptions]
+  const allInterruptions = sortInterruptionEntries(
+    [...normalizedInterruptions, ...autoLsState.autoInterruptions],
+    form?.operationalDate || '',
+  )
   const feederSummaries = config.feeders.map((feeder) =>
     summarizeFeeder(
       feeder,
@@ -2335,12 +2390,18 @@ export function deriveDailyLogState(form, config) {
 
   const totalLoadSummary = tableRows.reduce(
     (summary, row) => {
-      if (row.totalLoad > summary.maxLoad) {
+      const hasValidLoad = Object.values(row.ampStates || {}).some((state) => state?.hasValue)
+
+      if (!hasValidLoad) {
+        return summary
+      }
+
+      if (summary.maxLoad === null || row.totalLoad > summary.maxLoad) {
         summary.maxLoad = row.totalLoad
         summary.maxLoadHour = row.hour
       }
 
-      if (row.totalLoad < summary.minLoad) {
+      if (summary.minLoad === null || row.totalLoad < summary.minLoad) {
         summary.minLoad = row.totalLoad
         summary.minLoadHour = row.hour
       }
@@ -2348,17 +2409,12 @@ export function deriveDailyLogState(form, config) {
       return summary
     },
     {
-      maxLoad: 0,
+      maxLoad: null,
       maxLoadHour: '-',
-      minLoad: Number.POSITIVE_INFINITY,
+      minLoad: null,
       minLoadHour: '-',
     },
   )
-
-  if (!Number.isFinite(totalLoadSummary.minLoad)) {
-    totalLoadSummary.minLoad = 0
-    totalLoadSummary.minLoadHour = '-'
-  }
 
   const interruptionRows = allInterruptions.map((interruption, index) => ({
     srNo: index + 1,
@@ -2662,10 +2718,6 @@ export function getDailyLogDerivedSummaries(record, feeders = []) {
     substationId: record?.substationId,
     feeders,
   })
-
-  if (record?.payload?.derivedSummaries?.feederSummaries?.length) {
-    return record.payload.derivedSummaries
-  }
 
   return deriveDailyLogState(
     {

@@ -612,7 +612,7 @@ export default function DailyLogPage() {
         dayStatus: 'draft',
         rows: nextRows,
         carryForwardSuppressedCells:
-          metric === 'amp' || metric === 'kv'
+          metric === 'amp' || metric === 'kv' || metric === 'kwh'
             ? {
                 ...current.carryForwardSuppressedCells,
                 [`f:${current.rows[rowIndex]?.hour}:${feederId}:${metric}`]: value === '',
