@@ -534,13 +534,13 @@ export async function localUpdateUser(userId, data) {
 }
 
 export async function localDeleteUser(userId, actor = null) {
-  if (isAdminFunctionsEnabled()) {
-    return adminHardDeleteUser(userId, actor)
+  if (!isAdminFunctionsEnabled()) {
+    throw new Error(
+      'Admin hard delete function is not enabled. Set VITE_SUPABASE_ADMIN_FUNCTIONS=true and redeploy.',
+    )
   }
 
-  throw new Error(
-    'Set VITE_SUPABASE_ADMIN_FUNCTIONS=true and deploy admin-delete-user edge function.',
-  )
+  return adminHardDeleteUser(userId, actor)
 }
 
 export async function localResetUserPassword(userId, temporaryPassword) {

@@ -854,43 +854,13 @@ export async function localUpdateUser(userId, data, actor = null) {
 }
 
 export async function localDeleteUser(userId, actor = null) {
-  const { data: existing, error: existingError } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', userId)
-    .single()
-  if (existingError) throw existingError
-  const substationsForAccess = await localListSubstations({ actor: null })
-  const mappingsForAccess = await localListUserSubstationMappings()
-  const allowedSubstationIds = getAllowedSubstationIdsForUser({
-    profile: actor,
-    substations: substationsForAccess,
-    mappings: mappingsForAccess,
-  })
-  const role = normalizeAccessRole(actor?.role)
-  const targetSubstationId = String(existing?.substation_id || '').trim()
-  if (
-    actor &&
-    role !== 'super_admin' &&
-    targetSubstationId &&
-    (!Array.isArray(allowedSubstationIds) || !allowedSubstationIds.includes(targetSubstationId))
-  ) {
-    console.warn('[access:block:deleteUser]', {
-      role,
-      profileId: actor?.id || actor?.auth_user_id,
-      allowedSubstationIds,
-      selectedSubstationId: targetSubstationId,
-    })
-    throw new Error('User delete access denied for selected substation.')
+  if (!isAdminFunctionsEnabled()) {
+    throw new Error(
+      'Admin hard delete function is not enabled. Set VITE_SUPABASE_ADMIN_FUNCTIONS=true and redeploy.',
+    )
   }
 
-  if (isAdminFunctionsEnabled()) {
-    return adminHardDeleteUser(userId, actor)
-  }
-
-  throw new Error(
-    'Set VITE_SUPABASE_ADMIN_FUNCTIONS=true and deploy admin-delete-user edge function.',
-  )
+  return adminHardDeleteUser(userId, actor)
 }
 
 export async function localResetUserPassword(userId, temporaryPassword) {

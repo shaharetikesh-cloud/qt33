@@ -1,6 +1,7 @@
 import { startTransition, useEffect, useMemo, useState } from 'react'
 import AdminDeleteUserModal from '../components/AdminDeleteUserModal'
 import { useAuth } from '../context/AuthContext'
+import { adminHardDeleteUser } from '../lib/adminDeleteUser'
 import { alertDetailSaved } from '../lib/detailSavedAlert'
 import {
   ensureSubstationAdminReadyForUserCreate,
@@ -95,7 +96,6 @@ export default function UsersPage() {
     createUserByAdmin,
     updateUserByAdmin,
     resetUserPasswordByAdmin,
-    deleteUserByAdmin,
     refreshProfile,
   } = useAuth()
   const actorRole = profile?.role || ''
@@ -503,19 +503,43 @@ export default function UsersPage() {
     setDeleteTargetUser(user)
   }
 
+  async function reloadUsersList() {
+    const userPayload = await listUsers({
+      ...filters,
+      substationId: isMainAdmin ? filters.substationId : actorProfileSubstationId,
+    })
+    startTransition(() => {
+      setUsers(userPayload.users || [])
+      setPagination(
+        userPayload.pagination || {
+          page: 1,
+          pageSize: 20,
+          total: 0,
+          totalPages: 0,
+        },
+      )
+    })
+  }
+
   async function handleConfirmDeleteUser(user) {
     setDeleteBusy(true)
     setError('')
+    setStatus('')
     try {
-      const result = await deleteUserByAdmin(user.id)
+      const result = await adminHardDeleteUser(user.id, profile)
+      if (!result?.ok && !result?.profileDeleted) {
+        throw new Error(result?.error || 'User delete failed.')
+      }
       const warning = result?.firebaseWarning ? ` ${result.firebaseWarning}` : ''
       setStatus((result?.message || 'User आणि related data कायमचे delete zale.') + warning)
       startTransition(() => {
-        setUsers((current) => current.filter((item) => item.id !== user.id))
+        setUsers((current) => current.filter((item) => String(item.id) !== String(user.id)))
       })
       setDeleteTargetUser(null)
+      await reloadUsersList()
     } catch (deleteError) {
-      setError(deleteError.message)
+      setError(deleteError.message || 'User delete failed.')
+      setStatus('')
     } finally {
       setDeleteBusy(false)
     }

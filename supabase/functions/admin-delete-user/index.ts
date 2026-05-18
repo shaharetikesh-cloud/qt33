@@ -10,6 +10,7 @@ import { purgeUserRelatedData } from './purgeRelatedData.ts'
 
 type DeleteUserBody = {
   userId?: string | number
+  targetProfileId?: string | number
 }
 
 const corsHeaders = {
@@ -86,9 +87,9 @@ Deno.serve(async (request) => {
     assertActorCanManageUsers(actor)
 
     const body = (await request.json()) as DeleteUserBody
-    const userId = String(body.userId || '').trim()
+    const userId = String(body.targetProfileId ?? body.userId ?? '').trim()
     if (!userId) {
-      return corsJsonResponse(400, { error: 'userId is required.' })
+      return corsJsonResponse(400, { error: 'targetProfileId is required.' })
     }
 
     const admin = getAdminClient()
