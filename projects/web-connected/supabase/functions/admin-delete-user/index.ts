@@ -2,7 +2,6 @@ import {
   assertActorCanManageUsers,
   assertScopedAccess,
   getAdminClient,
-  jsonResponse,
   loadActorProfile,
   verifyFirebaseTokenFromRequest,
 } from '../_shared/auth.ts'
@@ -13,8 +12,24 @@ type DeleteUserBody = {
   userId?: string | number
 }
 
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+}
+
 const MAIN_ADMIN_ROLES = new Set(['super_admin', 'main_admin', 'owner', 'admin'])
 const PROTECTED_TARGET_ROLES = new Set(['owner', 'super_admin', 'main_admin', 'admin'])
+
+function corsJsonResponse(status: number, body: Record<string, unknown>) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...corsHeaders,
+      'Content-Type': 'application/json',
+    },
+  })
+}
 
 function normalizeRole(role: string | null | undefined) {
   const normalized = String(role || '').trim().toLowerCase()
@@ -54,8 +69,15 @@ function assertCanHardDeleteTarget(
 }
 
 Deno.serve(async (request) => {
+  if (request.method === 'OPTIONS') {
+    return new Response('ok', {
+      status: 200,
+      headers: corsHeaders,
+    })
+  }
+
   if (request.method !== 'POST') {
-    return jsonResponse(405, { error: 'Method not allowed' })
+    return corsJsonResponse(405, { error: 'Method not allowed' })
   }
 
   try {
@@ -66,7 +88,7 @@ Deno.serve(async (request) => {
     const body = (await request.json()) as DeleteUserBody
     const userId = String(body.userId || '').trim()
     if (!userId) {
-      return jsonResponse(400, { error: 'userId is required.' })
+      return corsJsonResponse(400, { error: 'userId is required.' })
     }
 
     const admin = getAdminClient()
@@ -77,10 +99,10 @@ Deno.serve(async (request) => {
       .maybeSingle()
 
     if (targetError) {
-      return jsonResponse(400, { error: targetError.message })
+      return corsJsonResponse(400, { error: targetError.message })
     }
     if (!targetUser) {
-      return jsonResponse(404, { error: 'Target user not found.' })
+      return corsJsonResponse(404, { error: 'Target user not found.' })
     }
 
     assertScopedAccess(actor, targetUser.substation_id, targetUser.role)
@@ -90,7 +112,7 @@ Deno.serve(async (request) => {
 
     const { error: profileDeleteError } = await admin.from('profiles').delete().eq('id', targetUser.id)
     if (profileDeleteError) {
-      return jsonResponse(400, { error: profileDeleteError.message })
+      return corsJsonResponse(400, { error: profileDeleteError.message })
     }
 
     const firebaseUid = String(targetUser.firebase_uid || targetUser.auth_user_id || '').trim()
@@ -108,7 +130,7 @@ Deno.serve(async (request) => {
       },
     })
 
-    return jsonResponse(200, {
+    return corsJsonResponse(200, {
       ok: true,
       profileDeleted: true,
       firebaseDeleted: firebaseResult.firebaseDeleted,
@@ -125,6 +147,6 @@ Deno.serve(async (request) => {
       message.includes('Substation Admin')
         ? 403
         : 401
-    return jsonResponse(status, { error: message })
+    return corsJsonResponse(status, { error: message })
   }
 })
