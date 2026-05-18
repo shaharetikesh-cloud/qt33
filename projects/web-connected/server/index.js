@@ -17,6 +17,7 @@ import {
   getRoleLabel,
   getScopedSubstationId,
   isMainAdminRole,
+  isSubstationAdminRole,
   normalizeModulePermissions,
   normalizeUserRole,
 } from '../src/lib/rbac.js'
@@ -694,6 +695,85 @@ function cascadeDisableManagedUsers(parentUserId, actorUserId) {
   return Number(result?.changes || 0)
 }
 
+function anonymizedUserLabel(userId) {
+  const suffix = String(userId || 'deleted')
+    .replace(/-/g, '')
+    .slice(0, 8)
+  return `deleted-user-${suffix || 'deleted'}`
+}
+
+function performSelfAccountDeletion(user) {
+  if (!user?.id) {
+    throw new Error('User unavailable.')
+  }
+
+  if (isMainAdminRole(user.role) || isSubstationAdminRole(user.role)) {
+    throw new Error(
+      'Admin accounts cannot be deleted from this screen. Contact support at shaharetikesh@gmail.com.',
+    )
+  }
+
+  const timestamp = nowIso()
+  const anon = anonymizedUserLabel(user.id)
+  const ownerUserId = user.id
+
+  const ownedTables = [
+    'employees',
+    'attendance_sheets',
+    'dlr_records',
+    'report_snapshots',
+    'notices',
+    'feedback_entries',
+  ]
+
+  for (const tableName of ownedTables) {
+    db.prepare(`delete from ${tableName} where owner_user_id = ?`).run(ownerUserId)
+  }
+
+  db.prepare('delete from user_substation_mappings where user_id = ?').run(ownerUserId)
+  db.prepare('delete from password_reset_requests where user_id = ?').run(ownerUserId)
+  db.prepare('delete from password_resets where user_id = ?').run(ownerUserId)
+  db.prepare('delete from sessions where user_id = ?').run(ownerUserId)
+
+  db.prepare(
+    `
+      update users
+      set username = ?,
+          email = ?,
+          full_name = 'Deleted User',
+          phone = '',
+          password_hash = '',
+          substation_id = null,
+          is_active = 0,
+          approval_status = 'deleted',
+          deleted_at = ?,
+          deleted_by = ?,
+          disabled_at = coalesce(disabled_at, ?),
+          disabled_by = coalesce(disabled_by, ?),
+          must_change_password = 0,
+          module_permissions_json = '{}',
+          updated_by = ?,
+          updated_at = ?
+      where id = ?
+    `,
+  ).run(
+    anon,
+    `${anon}@deleted.local`,
+    timestamp,
+    ownerUserId,
+    timestamp,
+    ownerUserId,
+    ownerUserId,
+    timestamp,
+    ownerUserId,
+  )
+
+  appAudit('account_self_deleted', user, {
+    userId: ownerUserId,
+    retentionNote: 'Backups may retain data up to 90 days.',
+  })
+}
+
 function initializeDatabase() {
   db.exec(`
     create table if not exists users (
@@ -1150,6 +1230,15 @@ function authenticate(request, response, next) {
     return
   }
 
+  if (
+    sessionRow.deleted_at ||
+    String(sessionRow.approval_status || '').toLowerCase() === 'deleted'
+  ) {
+    db.prepare('delete from sessions where token = ?').run(token)
+    response.status(401).json({ error: 'Ha account delete zala aahe. Login permit nahi.' })
+    return
+  }
+
   request.user = mapUserRow(sessionRow)
   request.sessionToken = token
   next()
@@ -1581,6 +1670,11 @@ app.post('/api/auth/login', (request, response) => {
     return
   }
 
+  if (user.deleted_at || String(user.approval_status || '').toLowerCase() === 'deleted') {
+    response.status(403).json({ error: 'Ha account delete zala aahe. Login permit nahi.' })
+    return
+  }
+
   if (!user.is_active) {
     response.status(403).json({ error: 'Inactive user login karu shakat nahi.' })
     return
@@ -1783,6 +1877,28 @@ app.post('/api/auth/reset-password', (request, response) => {
     error:
       'Direct recovery token reset local mode madhye off aahe. Temporary password reset nantar user Session page varun password change karu shakel.',
   })
+})
+
+app.post('/api/auth/delete-my-account', authenticate, (request, response) => {
+  if (request.body?.userId && String(request.body.userId) !== String(request.user.id)) {
+    response.status(403).json({
+      error: 'Dusrya user cha account delete karaycha access nahi.',
+    })
+    return
+  }
+
+  try {
+    performSelfAccountDeletion(request.user)
+    db.prepare('delete from sessions where token = ?').run(request.sessionToken)
+    response.json({
+      ok: true,
+      message: 'Your account deletion request has been completed.',
+    })
+  } catch (error) {
+    response.status(400).json({
+      error: error instanceof Error ? error.message : 'Account delete failed.',
+    })
+  }
 })
 
 app.get('/api/admin/users', authenticate, requireUserManager, (request, response) => {

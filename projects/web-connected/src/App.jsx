@@ -53,6 +53,7 @@ const ReportCenterPage = lazy(() => import('./pages/ReportCenterPage'))
 const SessionPage = lazy(() => import('./pages/SessionPage'))
 const SubstationsPage = lazy(() => import('./pages/SubstationsPage'))
 const UsersPage = lazy(() => import('./pages/UsersPage'))
+const DeleteAccountInfoPage = lazy(() => import('./pages/DeleteAccountInfoPage'))
 
 function LoadingScreen() {
   return (
@@ -121,6 +122,14 @@ export default function App() {
       <HashRouter>
         <Routes>
           <Route path="/login" element={<PublicRoute />} />
+          <Route
+            path="/delete-account"
+            element={
+              <Suspense fallback={<LoadingScreen />}>
+                <DeleteAccountInfoPage />
+              </Suspense>
+            }
+          />
           <Route path="/" element={<ProtectedRoute />}>
             <Route index element={<WorkspaceIndexPage />} />
             <Route

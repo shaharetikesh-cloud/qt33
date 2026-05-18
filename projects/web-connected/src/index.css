@@ -77,9 +77,29 @@ button {
 }
 
 .loading-screen,
-.auth-layout {
+.auth-layout,
+.public-page-shell {
   min-height: 100vh;
   min-height: 100dvh;
+}
+
+.public-page-shell {
+  display: grid;
+  place-items: start center;
+  padding: 24px 16px 48px;
+}
+
+.public-page-inner {
+  width: min(100%, 760px);
+  display: grid;
+  gap: 16px;
+}
+
+.numbered-steps {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: 8px;
 }
 
 .loading-screen {

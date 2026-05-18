@@ -29,7 +29,9 @@ export default function AboutPage() {
           |{' '}
           <a href="./support.html" target="_blank" rel="noreferrer">
             Support
-          </a>
+          </a>{' '}
+          |{' '}
+          <a href="#/delete-account">Delete account</a>
         </p>
       </section>
     </div>

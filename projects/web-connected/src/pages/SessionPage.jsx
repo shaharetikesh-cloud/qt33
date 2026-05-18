@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import DeleteAccountModal from '../components/DeleteAccountModal'
 import { useAuth } from '../context/AuthContext'
 import {
   getNavigationGroupState,
@@ -16,9 +18,13 @@ export default function SessionPage() {
     isApproved,
     isAdmin,
     isSuperAdmin,
+    isMainAdmin,
     roleLabel,
     changePassword,
+    deleteMyAccount,
+    authBusy,
   } = useAuth()
+  const navigate = useNavigate()
   const groupState = useMemo(() => getNavigationGroupState(), [])
   const [activity, setActivity] = useState({
     currentSession: null,
@@ -33,6 +39,9 @@ export default function SessionPage() {
     confirmPassword: '',
   })
   const [passwordStatus, setPasswordStatus] = useState('')
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const isAdminUser = isMainAdmin || isAdmin
 
   useEffect(() => {
     let active = true
@@ -90,6 +99,16 @@ export default function SessionPage() {
       })
     } catch (changeError) {
       setError(changeError.message)
+    }
+  }
+
+  async function handleDeleteAccountConfirm() {
+    setDeleteError('')
+    try {
+      await deleteMyAccount()
+      navigate('/login', { replace: true })
+    } catch (deleteAccountError) {
+      setDeleteError(deleteAccountError.message)
     }
   }
 
@@ -346,6 +365,41 @@ export default function SessionPage() {
           </table>
         </div>
       </section>
+
+      <section className="content-card danger-zone-card">
+        <div className="section-heading">
+          <div>
+            <p className="eyebrow">Account</p>
+            <h2>Delete My Account</h2>
+          </div>
+        </div>
+        <p className="muted-copy">
+          Permanently delete your login profile and user-owned app data. Shared master data created
+          by other users is not removed.{' '}
+          <a href="#/delete-account">Learn more</a>
+        </p>
+        {deleteError ? (
+          <div className="callout danger-callout">
+            <p>{deleteError}</p>
+          </div>
+        ) : null}
+        <button
+          type="button"
+          className="danger-button"
+          onClick={() => setDeleteModalOpen(true)}
+          disabled={authBusy}
+        >
+          Delete My Account
+        </button>
+      </section>
+
+      <DeleteAccountModal
+        open={deleteModalOpen}
+        isAdminUser={isAdminUser}
+        busy={authBusy}
+        onClose={() => setDeleteModalOpen(false)}
+        onConfirm={handleDeleteAccountConfirm}
+      />
     </div>
   )
 }

@@ -28,6 +28,7 @@ import { getDeviceId } from './clientIdentity'
 import { supabase, supabaseConfigError } from './supabase'
 import { scheduleSync, syncScope, triggerSync } from './syncEngine'
 import { firebaseConfigError } from './firebase'
+import { isDeletedProfile } from './accountDeletion'
 
 const MASTER_COLLECTION_KEYS = ['divisions', 'feeders', 'batterySets', 'transformers']
 
@@ -162,6 +163,9 @@ async function ensureProfileForFirebaseUser(user, options = {}) {
   }
 
   if (uidProfile) {
+    if (isDeletedProfile(uidProfile)) {
+      throw new Error('Ha account delete zala aahe. Login permit nahi.')
+    }
     return uidProfile
   }
 
@@ -187,6 +191,9 @@ async function ensureProfileForFirebaseUser(user, options = {}) {
         .single()
       if (updateError) {
         throw updateError
+      }
+      if (isDeletedProfile(updatedByEmail)) {
+        throw new Error('Ha account delete zala aahe. Login permit nahi.')
       }
       return updatedByEmail
     }

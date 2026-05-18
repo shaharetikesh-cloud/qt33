@@ -5,6 +5,7 @@
 - `admin-create-user`
 - `admin-disable-user`
 - `admin-reset-user-password`
+- `delete-my-account` (self-service; session token only — ignores `userId` in body)
 
 All functions:
 
@@ -26,6 +27,7 @@ All functions:
 supabase functions deploy admin-create-user
 supabase functions deploy admin-disable-user
 supabase functions deploy admin-reset-user-password
+supabase functions deploy delete-my-account
 ```
 
 Then in frontend environment:

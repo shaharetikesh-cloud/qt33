@@ -554,3 +554,31 @@ export async function idbSetMeta(key, value) {
     tx.objectStore(META_STORE).put({ key, value })
   })
 }
+
+export async function idbClearOfflineStore() {
+  preferencesSnapshot = createEmptyPreferencesSnapshot()
+  try {
+    await Preferences.remove({ key: PREFERENCES_KEY })
+  } catch {
+    // Ignore when Capacitor preferences are unavailable.
+  }
+
+  if (!hasIndexedDb()) {
+    return
+  }
+
+  const db = await openDb()
+  if (!db) {
+    return
+  }
+
+  await new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(DB_NAME)
+    request.onsuccess = () => resolve()
+    request.onerror = () => reject(request.error || new Error('IndexedDB delete failed'))
+    request.onblocked = () => resolve()
+  })
+
+  dbPromise = null
+  forcePreferencesFallback = false
+}

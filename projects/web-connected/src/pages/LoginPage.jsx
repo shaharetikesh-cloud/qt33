@@ -1,5 +1,7 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { consumeAccountDeletionSuccessMessage } from '../lib/accountDeletion'
 import { isLocalSqlMode } from '../lib/runtimeConfig'
 import { supabaseConfigError } from '../lib/supabase'
 import { firebaseConfigError } from '../lib/firebase'
@@ -17,7 +19,7 @@ export default function LoginPage() {
     updatePassword,
   } = useAuth()
   const [mode, setMode] = useState('login')
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useState(() => consumeAccountDeletionSuccessMessage())
   const [error, setError] = useState('')
   const [loginForm, setLoginForm] = useState({
     identifier: '',
@@ -393,6 +395,7 @@ export default function LoginPage() {
           </form>
         ) : null}
         <p className="muted-copy" style={{ marginTop: '0.85rem' }}>
+          <Link to="/delete-account">Delete account</Link> |{' '}
           <a href="./privacy-policy.html" target="_blank" rel="noreferrer">Privacy Policy</a> |{' '}
           <a href="./terms-and-conditions.html" target="_blank" rel="noreferrer">Terms</a> |{' '}
           <a href="./support.html" target="_blank" rel="noreferrer">Support</a>
