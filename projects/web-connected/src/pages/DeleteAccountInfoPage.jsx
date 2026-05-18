@@ -5,10 +5,11 @@ export default function DeleteAccountInfoPage() {
     <PublicInfoShell>
       <section className="content-card">
         <p className="eyebrow">QT33 DLR</p>
-        <h1>Delete your QT33 account</h1>
+        <h1>Delete your QT33 DLR account</h1>
         <p className="muted-copy">
-          This page explains how to permanently delete your QT33 DLR (Daily Log Register) account
-          from the connected web and mobile app.
+          <strong>App / Developer:</strong> QT33 DLR (Daily Log Register) by QT33 utility operations
+          team. This page explains how to permanently delete your account from the connected web and
+          mobile app.
         </p>
       </section>
 

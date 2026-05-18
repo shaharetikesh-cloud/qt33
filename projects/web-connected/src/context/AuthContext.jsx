@@ -549,9 +549,13 @@ export function AuthProvider({ children }) {
 
     try {
       const payload = await runDeleteMyAccount(profile)
-      stashAccountDeletionSuccessMessage()
       await clearUserLocalData()
-      await localSignOut()
+      stashAccountDeletionSuccessMessage()
+      try {
+        await localSignOut()
+      } catch {
+        // Firebase user may already be deleted by the edge function.
+      }
       clearLocalSession()
       setRecoveryMode(false)
       setSession(null)

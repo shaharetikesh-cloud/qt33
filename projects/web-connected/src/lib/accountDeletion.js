@@ -6,6 +6,91 @@ import { isMainAdminRole, isSubstationAdminRole } from './rbac'
 import { idbClearOfflineStore } from './indexedDb'
 
 export const ACCOUNT_DELETION_MESSAGE_KEY = 'qt33.accountDeletionComplete'
+const DELETE_ACCOUNT_FUNCTION_NAME = 'delete-my-account'
+
+function getSupabaseProjectUrl() {
+  return String(import.meta.env.VITE_SUPABASE_URL || '').trim().replace(/\/$/, '')
+}
+
+export function getDeleteAccountFunctionUrl() {
+  const projectUrl = getSupabaseProjectUrl()
+  if (!projectUrl) {
+    return ''
+  }
+  return `${projectUrl}/functions/v1/${DELETE_ACCOUNT_FUNCTION_NAME}`
+}
+
+function getSupabaseAnonKey() {
+  return String(import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim()
+}
+
+function extractEdgeFunctionErrorMessage(error, data) {
+  if (typeof data?.error === 'string' && data.error) {
+    return data.error
+  }
+
+  if (error?.context?.error) {
+    return String(error.context.error)
+  }
+
+  if (error?.message) {
+    return String(error.message)
+  }
+
+  return ''
+}
+
+function shouldUseClientFallback(error) {
+  const message = String(error?.message || '').toLowerCase()
+  return (
+    message.includes('function not found') ||
+    message.includes('failed to send a request to the edge function') ||
+    message.includes('load failed')
+  )
+}
+
+async function invokeDeleteMyAccountEdgeFunction(firebaseIdToken) {
+  const functionUrl = getDeleteAccountFunctionUrl()
+  const anonKey = getSupabaseAnonKey()
+
+  if (!functionUrl) {
+    throw new Error('VITE_SUPABASE_URL missing. Cannot call delete-my-account edge function.')
+  }
+
+  if (!anonKey) {
+    throw new Error('VITE_SUPABASE_ANON_KEY missing. Cannot call delete-my-account edge function.')
+  }
+
+  const response = await fetch(functionUrl, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${firebaseIdToken}`,
+      apikey: anonKey,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({}),
+  })
+
+  let payload = {}
+  try {
+    payload = await response.json()
+  } catch {
+    payload = {}
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      payload?.error ||
+        `Account delete failed (${response.status}). Check delete-my-account edge function deploy.`,
+    )
+  }
+
+  if (!payload?.ok) {
+    throw new Error(payload?.error || 'Account delete failed.')
+  }
+
+  return payload
+}
 
 const PREFERENCE_KEYS = [
   'unified.workspace.sidebarCollapsed',
@@ -139,7 +224,7 @@ export function stashAccountDeletionSuccessMessage() {
   }
 
   try {
-    window.sessionStorage.setItem(
+    window.localStorage.setItem(
       ACCOUNT_DELETION_MESSAGE_KEY,
       'Your account deletion request has been completed.',
     )
@@ -154,8 +239,8 @@ export function consumeAccountDeletionSuccessMessage() {
   }
 
   try {
-    const message = window.sessionStorage.getItem(ACCOUNT_DELETION_MESSAGE_KEY) || ''
-    window.sessionStorage.removeItem(ACCOUNT_DELETION_MESSAGE_KEY)
+    const message = window.localStorage.getItem(ACCOUNT_DELETION_MESSAGE_KEY) || ''
+    window.localStorage.removeItem(ACCOUNT_DELETION_MESSAGE_KEY)
     return message
   } catch {
     return ''
@@ -172,25 +257,34 @@ export async function deleteMyAccount(profile) {
 
   const token = await user.getIdToken()
 
-  if (supabase) {
-    const { data, error } = await supabase.functions.invoke('delete-my-account', {
-      body: {},
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    })
-
-    if (!error && data?.ok) {
-      return data
+  try {
+    return await invokeDeleteMyAccountEdgeFunction(token)
+  } catch (edgeError) {
+    if (!shouldUseClientFallback(edgeError)) {
+      throw edgeError
     }
+  }
 
-    if (error && !String(error.message || '').includes('Function not found')) {
-      const edgeMessage =
-        error?.context?.error ||
-        error?.message ||
-        (typeof data?.error === 'string' ? data.error : '')
-      if (edgeMessage) {
+  if (supabase) {
+    try {
+      const { data, error } = await supabase.functions.invoke(DELETE_ACCOUNT_FUNCTION_NAME, {
+        body: {},
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      })
+
+      if (!error && data?.ok) {
+        return data
+      }
+
+      const edgeMessage = extractEdgeFunctionErrorMessage(error, data)
+      if (edgeMessage && !shouldUseClientFallback(error)) {
         throw new Error(edgeMessage)
+      }
+    } catch (invokeError) {
+      if (!shouldUseClientFallback(invokeError)) {
+        throw invokeError
       }
     }
   }
