@@ -16,8 +16,6 @@ import {
   localGetWorkspaceConfig,
   localDeleteUserSubstationMapping,
   localListUserSubstationMappings,
-  localExportWorkspaceBackup,
-  localImportWorkspaceBackup,
   localSaveAttendanceSheet,
   localSaveDlrRecord,
   localSaveFeedbackEntry,
@@ -42,6 +40,14 @@ import {
   writeScope,
 } from './storageAdapter'
 import { APP_VERSION_NAME } from './appVersion'
+import {
+  applyBackupDataToIdb,
+  buildCanonicalBackupData,
+  collectIdbBackupData,
+  mergeBackupData,
+  validateBackupSnapshot,
+  wrapBackupSnapshot,
+} from './backupRestore'
 
 const MASTERS_SCOPE = 'masters'
 const SETTINGS_SCOPE = 'settings'
@@ -53,6 +59,8 @@ const CACHE_SCOPE = 'reference-cache'
 const REPORT_SNAPSHOT_SCOPE = 'report-snapshots'
 const NOTICE_SCOPE = 'notice-board'
 const FEEDBACK_SCOPE = 'feedback-entries'
+const ASSET_MASTER_SCOPE = 'asset-master'
+const ASSET_HISTORY_SCOPE = 'asset-history'
 
 const defaultMasterCollections = {
   divisions: [],
@@ -1213,6 +1221,68 @@ export async function loadSessionActivity(actor) {
   }
 }
 
+function collectLocalStorageBackupData() {
+  const referenceCache = readReferenceCache()
+  return buildCanonicalBackupData({
+    masters: readMasters(),
+    substations: referenceCache.substations || [],
+    employees: referenceCache.employees || [],
+    settings: readSettings(),
+    userSubstationMappings: readMappings(),
+    attendanceDocuments: readAttendanceDocuments(),
+    dlrRecords: readDlrRecords(),
+    reportSnapshots: readReportSnapshots(),
+    notices: readNotices(),
+    feedbackEntries: readFeedbackEntries(),
+    auditEvents: readAuditEvents(),
+    assetMaster: readScope(ASSET_MASTER_SCOPE, []),
+    assetHistory: readScope(ASSET_HISTORY_SCOPE, []),
+    referenceCache,
+  })
+}
+
+function applyCanonicalDataToLocalStorage(data, { mode = 'merge' } = {}) {
+  const current = collectLocalStorageBackupData()
+  const incoming = buildCanonicalBackupData(data)
+  const resolved = mode === 'merge' ? mergeBackupData(current, incoming) : incoming
+
+  writeMasters({
+    ...cloneValue(defaultMasterCollections),
+    ...(resolved.masters || {}),
+  })
+  writeSettings({
+    ...cloneValue(defaultSettings),
+    ...(resolved.settings || {}),
+  })
+  writeMappings(resolved.userSubstationMappings || [])
+  writeAttendanceDocuments(resolved.attendanceDocuments || [])
+  writeDlrRecords(resolved.dlrRecords || [])
+  writeReportSnapshots(resolved.reportSnapshots || [])
+  writeNotices(resolved.notices || [])
+  writeFeedbackEntries(resolved.feedbackEntries || [])
+  writeAuditEvents(resolved.auditEvents || [])
+  writeScope(ASSET_MASTER_SCOPE, resolved.assetMaster || [])
+  writeScope(ASSET_HISTORY_SCOPE, resolved.assetHistory || [])
+  writeReferenceCache(
+    resolved.referenceCache || {
+      substations: resolved.substations || [],
+      employees: resolved.employees || [],
+      updatedAt: getNowIso(),
+    },
+  )
+}
+
+async function collectBackupData(actor) {
+  if (isLocalSqlMode && isAdminRole(normalizeUserRole(actor?.role))) {
+    return collectIdbBackupData()
+  }
+  return collectLocalStorageBackupData()
+}
+
+export function inspectBackupSnapshot(snapshot) {
+  return validateBackupSnapshot(snapshot)
+}
+
 export async function buildBackupSnapshot(actor) {
   const deviceInfo = {
     platform:
@@ -1224,93 +1294,73 @@ export async function buildBackupSnapshot(actor) {
         ? navigator.userAgent || ''
         : '',
   }
-  const exportedAt = getNowIso()
 
-  let payload
-  if (isLocalSqlMode && isAdminRole(normalizeUserRole(actor?.role))) {
-    payload = await localExportWorkspaceBackup()
-  } else {
-    payload = {
-      masters: readMasters(),
-      settings: readSettings(),
-      userSubstationMappings: readMappings(),
-      attendanceDocuments: readAttendanceDocuments(),
-      dlrRecords: readDlrRecords(),
-      reportSnapshots: readReportSnapshots(),
-      notices: readNotices(),
-      feedbackEntries: readFeedbackEntries(),
-      auditEvents: readAuditEvents(),
-      referenceCache: readReferenceCache(),
-    }
-  }
-
-  return {
-    backupVersion: '2',
+  const data = await collectBackupData(actor)
+  return wrapBackupSnapshot(data, {
+    exportedAt: getNowIso(),
     appVersion: APP_VERSION_NAME,
-    created_at: exportedAt,
-    exportedAt,
     deviceInfo,
-    snapshotPayload: payload,
-  }
+  })
 }
 
-export async function importBackupSnapshot(snapshot, actor) {
-  if (!snapshot || typeof snapshot !== 'object') {
-    throw new Error('Backup file valid nahi.')
+export async function importBackupSnapshot(snapshot, actor, options = {}) {
+  const mode = options.mode === 'full' ? 'full' : 'merge'
+  const validation = validateBackupSnapshot(snapshot)
+
+  if (!validation.ok) {
+    throw new Error(validation.errors.join(' '))
   }
 
-  const payload =
-    snapshot?.snapshotPayload && typeof snapshot.snapshotPayload === 'object'
-      ? snapshot.snapshotPayload
-      : snapshot
+  const incomingData = validation.data
+  let rollbackData = null
 
-  if (isLocalSqlMode && isAdminRole(normalizeUserRole(actor?.role))) {
-    await localImportWorkspaceBackup(payload)
-    await loadWorkspaceConfiguration(actor)
-    const referenceData = await loadReferenceData(actor)
-    writeReferenceCache({
-      substations: referenceData.substations,
-      employees: referenceData.employees,
-      updatedAt: getNowIso(),
-    })
-    writeMappings(payload.userSubstationMappings || [])
-    writeAttendanceDocuments(payload.attendanceDocuments || [])
-    writeDlrRecords(payload.dlrRecords || [])
-    writeReportSnapshots(payload.reportSnapshots || [])
-    writeNotices(payload.notices || [])
-    writeFeedbackEntries(payload.feedbackEntries || [])
-    writeAuditEvents(payload.auditEvents || [])
+  if (mode === 'full') {
+    rollbackData = await collectBackupData(actor)
+  }
+
+  try {
+    if (isLocalSqlMode && isAdminRole(normalizeUserRole(actor?.role))) {
+      const currentData = await collectIdbBackupData()
+      const resolvedData =
+        mode === 'merge' ? mergeBackupData(currentData, incomingData) : incomingData
+      await applyBackupDataToIdb(resolvedData, { mode })
+      await loadWorkspaceConfiguration(actor)
+      const referenceData = await loadReferenceData(actor)
+      applyCanonicalDataToLocalStorage(
+        {
+          ...resolvedData,
+          substations: referenceData.substations,
+          employees: referenceData.employees,
+          referenceCache: {
+            substations: referenceData.substations,
+            employees: referenceData.employees,
+            updatedAt: getNowIso(),
+          },
+        },
+        { mode: 'full' },
+      )
+    } else {
+      applyCanonicalDataToLocalStorage(incomingData, { mode })
+    }
+
     recordAuditEvent('backup_imported', actor, {
-      exportedAt: snapshot.exportedAt || '',
+      exportedAt: snapshot.exportedAt || snapshot.created_at || '',
       backupVersion: snapshot.backupVersion || 'legacy',
+      importMode: mode,
+      importedAt: getNowIso(),
     })
-    return
+  } catch (error) {
+    if (rollbackData) {
+      try {
+        if (isLocalSqlMode && isAdminRole(normalizeUserRole(actor?.role))) {
+          await applyBackupDataToIdb(rollbackData, { mode: 'full' })
+          await loadWorkspaceConfiguration(actor)
+        }
+        applyCanonicalDataToLocalStorage(rollbackData, { mode: 'full' })
+      } catch {
+        // Rollback best-effort; original import error is rethrown.
+      }
+    }
+    throw error
   }
-
-  writeMasters({
-    ...cloneValue(defaultMasterCollections),
-    ...(payload.masters || {}),
-  })
-  writeSettings({
-    ...cloneValue(defaultSettings),
-    ...(payload.settings || {}),
-  })
-  writeMappings(payload.userSubstationMappings || [])
-  writeAttendanceDocuments(payload.attendanceDocuments || [])
-  writeDlrRecords(payload.dlrRecords || [])
-  writeReportSnapshots(payload.reportSnapshots || [])
-  writeNotices(payload.notices || [])
-  writeFeedbackEntries(payload.feedbackEntries || [])
-  writeAuditEvents(payload.auditEvents || [])
-  writeReferenceCache(payload.referenceCache || {
-    substations: [],
-    employees: [],
-    updatedAt: '',
-  })
-
-  recordAuditEvent('backup_imported', actor, {
-    exportedAt: snapshot.exportedAt || '',
-    backupVersion: snapshot.backupVersion || 'legacy',
-    importedAt: getNowIso(),
-  })
 }

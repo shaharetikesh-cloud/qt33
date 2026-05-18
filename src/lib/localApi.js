@@ -1304,25 +1304,14 @@ export async function localSaveScopeSnapshot(scope, items) {
 }
 
 export async function localExportWorkspaceBackup() {
-  const scopes = [
-    'attendance-sheets', 'dlr-records', 'feedback', 'notices', 'report-snapshots',
-    'employees', 'user-substation-mappings', 'audit-events', 'workspace-masters', 'workspace-settings',
-  ]
-  const snapshot = {}
-  for (const scope of scopes) {
-    snapshot[scope] = await idbListRecords(scope)
-  }
-  return snapshot
+  const { collectIdbBackupData } = await import('./backupRestore')
+  return collectIdbBackupData()
 }
 
-export async function localImportWorkspaceBackup(snapshot) {
-  const entries = Object.entries(snapshot || {})
-  for (const [scope, records] of entries) {
-    for (const row of records || []) {
-      await idbPutRecord(scope, row)
-      await idbQueueUpsert(scope, row)
-    }
-  }
+export async function localImportWorkspaceBackup(snapshot, options = {}) {
+  const { applyBackupDataToIdb, extractBackupPayload } = await import('./backupRestore')
+  const data = extractBackupPayload(snapshot) || snapshot
+  await applyBackupDataToIdb(data, { mode: options.mode === 'full' ? 'full' : 'merge' })
   await triggerSync()
   return { ok: true }
 }

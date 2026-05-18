@@ -12,6 +12,7 @@ import {
   deleteUserSubstationMapping,
   getSettingsBundle,
   importBackupSnapshot,
+  inspectBackupSnapshot,
   listMasterRecords,
   loadWorkspaceConfiguration,
   loadUserSubstationMappings,
@@ -34,24 +35,14 @@ function formatBackupFileName(now = new Date()) {
 }
 
 function summarizeBackupSnapshot(snapshot) {
-  const payload =
-    snapshot?.snapshotPayload && typeof snapshot.snapshotPayload === 'object'
-      ? snapshot.snapshotPayload
-      : snapshot
-  const countCollection = (value) => {
-    if (Array.isArray(value)) {
-      return value.length
-    }
-    if (value && typeof value === 'object') {
-      return Object.values(value).reduce((total, item) => total + countCollection(item), 0)
-    }
-    return 0
-  }
+  const validation = inspectBackupSnapshot(snapshot)
   return {
-    backupVersion: snapshot?.backupVersion || 'legacy',
-    appVersion: snapshot?.appVersion || 'unknown',
-    exportedAt: snapshot?.exportedAt || snapshot?.created_at || '',
-    recordsCount: countCollection(payload),
+    backupVersion: validation.backupVersion || snapshot?.backupVersion || 'legacy',
+    appVersion: validation.appVersion || snapshot?.appVersion || 'unknown',
+    exportedAt: validation.exportedAt || snapshot?.exportedAt || snapshot?.created_at || '',
+    counts: validation.counts || snapshot?.counts || null,
+    errors: validation.errors || [],
+    ok: validation.ok,
   }
 }
 
@@ -110,6 +101,8 @@ export default function MastersPage() {
   const [mappings, setMappings] = useState([])
   const [importState, setImportState] = useState(emptyImportState)
   const [pendingImportSnapshot, setPendingImportSnapshot] = useState(null)
+  const [importMode, setImportMode] = useState('merge')
+  const [fullRestoreConfirmed, setFullRestoreConfirmed] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -307,9 +300,13 @@ export default function MastersPage() {
       const parsedSnapshot = JSON.parse(text)
       const preview = summarizeBackupSnapshot(parsedSnapshot)
       setPendingImportSnapshot(parsedSnapshot)
+      setImportMode('merge')
+      setFullRestoreConfirmed(false)
       setImportState({
-        error: '',
-        status: 'Backup file parsed. Confirm import to continue.',
+        error: preview.ok ? '' : preview.errors.join(' '),
+        status: preview.ok
+          ? 'Backup validated. Choose merge or full restore, then confirm import.'
+          : 'Backup validation failed. Import blocked.',
         preview,
       })
     } catch (error) {
@@ -326,6 +323,13 @@ export default function MastersPage() {
     if (!pendingImportSnapshot) {
       return
     }
+    if (importMode === 'full' && !fullRestoreConfirmed) {
+      setImportState((current) => ({
+        ...current,
+        error: 'Full restore sathi confirmation checkbox select kara.',
+      }))
+      return
+    }
     try {
       await importBackupSnapshot(
         {
@@ -333,6 +337,7 @@ export default function MastersPage() {
           imported_at: new Date().toISOString(),
         },
         profile,
+        { mode: importMode },
       )
       await refreshCollections()
       setImportState({
@@ -341,6 +346,7 @@ export default function MastersPage() {
         preview: null,
       })
       setPendingImportSnapshot(null)
+      setFullRestoreConfirmed(false)
     } catch (error) {
       setImportState({
         error: error.message,
@@ -704,7 +710,55 @@ export default function MastersPage() {
             <p>{`Backup version: ${importState.preview.backupVersion}`}</p>
             <p>{`App version: ${importState.preview.appVersion}`}</p>
             <p>{`Exported at: ${importState.preview.exportedAt || '-'}`}</p>
-            <p>{`Estimated records: ${importState.preview.recordsCount}`}</p>
+            {importState.preview.counts ? (
+              <>
+                <p>{`Divisions: ${importState.preview.counts.divisions}`}</p>
+                <p>{`Substations: ${importState.preview.counts.substations}`}</p>
+                <p>{`Feeders: ${importState.preview.counts.feeders}`}</p>
+                <p>{`Daily logs: ${importState.preview.counts.dailyLogs}`}</p>
+                <p>{`Interruptions: ${importState.preview.counts.interruptions}`}</p>
+                <p>{`Meter changes: ${importState.preview.counts.meterChanges}`}</p>
+              </>
+            ) : null}
+          </div>
+        ) : null}
+        {pendingImportSnapshot ? (
+          <div className="backup-import-modes">
+            <label className="radio-row">
+              <input
+                type="radio"
+                name="backup-import-mode"
+                value="merge"
+                checked={importMode === 'merge'}
+                onChange={() => {
+                  setImportMode('merge')
+                  setFullRestoreConfirmed(false)
+                }}
+              />
+              <span>Mode A — Merge import (existing data + backup update by id)</span>
+            </label>
+            <label className="radio-row">
+              <input
+                type="radio"
+                name="backup-import-mode"
+                value="full"
+                checked={importMode === 'full'}
+                onChange={() => setImportMode('full')}
+              />
+              <span>Mode B — Full restore (replace current app data with backup)</span>
+            </label>
+            {importMode === 'full' ? (
+              <label className="checkbox-row danger-copy">
+                <input
+                  type="checkbox"
+                  checked={fullRestoreConfirmed}
+                  onChange={(event) => setFullRestoreConfirmed(event.target.checked)}
+                />
+                <span>
+                  This will replace current app data with backup data. I understand existing local data will be overwritten.
+                </span>
+              </label>
+            ) : null}
           </div>
         ) : null}
         <div className="inline-actions">
@@ -719,7 +773,7 @@ export default function MastersPage() {
             type="button"
             className="primary-button"
             onClick={() => void handleConfirmImport()}
-            disabled={!pendingImportSnapshot}
+            disabled={!pendingImportSnapshot || !importState.preview?.ok}
           >
             Confirm import
           </button>
