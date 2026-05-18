@@ -453,7 +453,6 @@ export async function localSignUp(payload) {
     username,
     full_name: fullName,
     mobile: phone,
-    phone,
     role: signupRole,
     is_active: true,
     approval_status: 'approved',

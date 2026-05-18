@@ -411,7 +411,6 @@ export function AuthProvider({ children }) {
               username: String(username || '').trim().toLowerCase() || email.split('@')[0],
               full_name: fullName,
               mobile: phone,
-              phone,
               role: 'substation_user',
               is_active: false,
               approval_status: 'pending',

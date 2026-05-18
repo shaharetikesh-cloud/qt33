@@ -360,7 +360,7 @@ export function AuthProvider({ children }) {
               auth_user_id: data.user.id,
               email,
               full_name: fullName,
-              phone,
+              mobile: phone,
               role: 'substation_user',
               is_active: false,
               approval_status: 'pending',
