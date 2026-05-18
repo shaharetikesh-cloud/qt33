@@ -944,7 +944,7 @@ export default function UsersPage() {
                     <th>Status</th>
                     <th>Created By</th>
                     <th>Created Date</th>
-                    <th>Substation Status</th>
+                    <th>RT Status</th>
                     <th>Actions</th>
                   </tr>
                 </thead>

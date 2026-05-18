@@ -27,6 +27,7 @@ import {
   isConnectedLiveMultiUserProfile,
   isOfflineLocalSingleUserProfile,
 } from '../lib/runtimeConfig'
+import { isGlobalAdminRole } from '../lib/rbac'
 import {
   configureRealtimeSync,
   runForceSyncNow,
@@ -154,6 +155,12 @@ export default function AppShell() {
       : syncState.health === 'pending'
         ? 'Health: Pending'
         : 'Health: Live'
+  const hasGlobalAdminAccess = useMemo(
+    () => isGlobalAdminRole(profile?.role),
+    [profile?.role],
+  )
+  const rtStatusLabel =
+    hasGlobalAdminAccess || syncState.realtimeConnected ? 'RT On' : 'RT Off'
 
   const workspaceRouteKey = useMemo(
     () => getWorkspaceRouteKey(location.pathname, useLauncherHomeLayout),
@@ -250,9 +257,9 @@ export default function AppShell() {
     configureRealtimeSync({
       profile,
       allowedSubstationIds,
-      isMainAdmin,
+      isMainAdmin: hasGlobalAdminAccess,
     })
-  }, [isMainAdmin, profile, substations])
+  }, [hasGlobalAdminAccess, profile, substations])
 
   useEffect(() => {
     if (isOfflineLocalSingleUserProfile) {
@@ -543,7 +550,7 @@ export default function AppShell() {
                   ? `${syncState.syncing ? 'Syncing' : 'Sync'} ${syncState.pending}${syncState.failed ? ` / F${syncState.failed}` : ''}${syncState.authErrors ? ` / A${syncState.authErrors}` : ''}${syncState.conflicts ? ` / C${syncState.conflicts}` : ''}`
                   : 'Offline'}
               </span>
-              <span>{`${syncHealthLabel}${syncState.realtimeConnected ? ' | RT On' : ' | RT Off'}`}</span>
+              <span>{`${syncHealthLabel} | ${rtStatusLabel}`}</span>
               {syncState.syncing || syncState.runTotal ? (
                 <span>{`Run ${syncState.runProcessed || 0}/${syncState.runTotal || 0} | Pull ${syncState.runPulled || 0}`}</span>
               ) : null}
@@ -693,7 +700,7 @@ export default function AppShell() {
               ) : null}
               {isCompactViewport && manualSyncNote ? <span>{manualSyncNote}</span> : null}
               {isCompactViewport ? (
-                <span>{`${syncHealthLabel}${syncState.realtimeConnected ? ' | RT On' : ' | RT Off'}`}</span>
+                <span>{`${syncHealthLabel} | ${rtStatusLabel}`}</span>
               ) : null}
               {isCompactViewport ? (
                 <button

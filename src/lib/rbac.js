@@ -110,6 +110,17 @@ export function isMainAdminRole(role) {
   return normalizeUserRole(role) === ROLE_KEYS.SUPER_ADMIN
 }
 
+const GLOBAL_ADMIN_ROLE_KEYS = new Set(['main_admin', 'super_admin', 'owner', 'admin'])
+
+/** Main/global admins may have null profiles.substation_id but still have full access. */
+export function isGlobalAdminRole(role) {
+  const raw = String(role || '').trim().toLowerCase()
+  if (GLOBAL_ADMIN_ROLE_KEYS.has(raw)) {
+    return true
+  }
+  return isMainAdminRole(role)
+}
+
 export function isSubstationAdminRole(role) {
   return normalizeUserRole(role) === ROLE_KEYS.SUBSTATION_ADMIN
 }
@@ -131,7 +142,7 @@ export function isReadOnlyRole(role) {
 }
 
 export function canAccessAllSubstations(role) {
-  return isMainAdminRole(role)
+  return isGlobalAdminRole(role)
 }
 
 export function canManageUsers(role) {

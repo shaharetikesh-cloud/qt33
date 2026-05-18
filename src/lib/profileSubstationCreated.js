@@ -1,3 +1,4 @@
+import { isGlobalAdminRole } from './rbac'
 import { supabase } from './supabase'
 
 const CREATOR_FIELD_KEYS = [
@@ -76,6 +77,14 @@ function userHasCreatedSubstation(user, createdSubstationMap = {}) {
   )
 }
 
+function getRtAccessLabel(user) {
+  if (isGlobalAdminRole(user?.role)) {
+    return 'RT On'
+  }
+  const substationId = String(user?.substation_id || '').trim()
+  return substationId ? 'RT On' : 'RT Off'
+}
+
 export function getUserSubstationStatus(
   user,
   substationNameMap = {},
@@ -83,34 +92,41 @@ export function getUserSubstationStatus(
   options = {},
 ) {
   const { substationsLoadFailed = false } = options
+  const rtLabel = getRtAccessLabel(user)
+
+  if (isGlobalAdminRole(user?.role)) {
+    return `${rtLabel} / All Substations`
+  }
+
   const substationId = String(user?.substation_id || '').trim()
   const assignedName = substationId ? substationNameMap[substationId] : ''
   const hasCreated = userHasCreatedSubstation(user, createdSubstationMap)
 
   if (substationsLoadFailed && !Object.keys(substationNameMap).length) {
     if (substationId) {
-      return assignedName ? `Assigned: ${assignedName}` : 'Assigned: Unknown substation'
+      const assignment = assignedName ? `Assigned: ${assignedName}` : 'Assigned: Unknown substation'
+      return `${rtLabel} / ${assignment}`
     }
-    return hasCreated ? 'Created: Yes / Not assigned' : 'Not assigned'
+    return hasCreated ? `${rtLabel} / Created: Yes / Not assigned` : `${rtLabel} / Not assigned`
   }
 
   if (substationId && assignedName && hasCreated) {
-    return `Assigned: ${assignedName} / Created: Yes`
+    return `${rtLabel} / Assigned: ${assignedName} / Created: Yes`
   }
 
   if (substationId && assignedName) {
-    return `Assigned: ${assignedName}`
+    return `${rtLabel} / Assigned: ${assignedName}`
   }
 
   if (substationId && !assignedName) {
-    return 'Assigned: Unknown substation'
+    return `${rtLabel} / Assigned: Unknown substation`
   }
 
   if (hasCreated) {
-    return 'Created: Yes / Not assigned'
+    return `${rtLabel} / Created: Yes / Not assigned`
   }
 
-  return 'Not assigned'
+  return `${rtLabel} / Not assigned`
 }
 
 export async function fetchSubstationsForCreatorLookup() {

@@ -20,6 +20,7 @@ import {
   canManageUsers as canManageUsersByRole,
   canPerformModuleAction,
   getRoleLabel,
+  isGlobalAdminRole,
   isMainAdminRole,
   isReadOnlyRole,
   isSubstationAdminRole,
@@ -654,7 +655,7 @@ export function AuthProvider({ children }) {
   }, [profile])
 
   const role = profile?.role || ''
-  const isMainAdmin = isOfflineLocalSingleUserProfile ? false : isMainAdminRole(role)
+  const isMainAdmin = isOfflineLocalSingleUserProfile ? false : isGlobalAdminRole(role)
   const isSubstationAdmin = isSubstationAdminRole(role)
   const isAdmin = canManageUsersByRole(role)
   const canManageUsers = canManageUsersByRole(role)
