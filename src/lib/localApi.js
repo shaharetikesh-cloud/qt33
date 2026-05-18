@@ -158,6 +158,21 @@ async function getProfileByEmail(email) {
     .maybeSingle()
 }
 
+async function getProfileByUsername(username) {
+  return supabase
+    .from('profiles')
+    .select('id, email, username')
+    .eq('username', String(username || '').trim().toLowerCase())
+    .maybeSingle()
+}
+
+function isDeletedProfileRow(profile = {}) {
+  if (profile?.deleted_at) {
+    return true
+  }
+  return String(profile?.approval_status || '').trim().toLowerCase() === 'deleted'
+}
+
 async function updateMustChangePasswordByUid(uid) {
   const nextPayload = { must_change_password: false }
   const byFirebase = await supabase
@@ -375,11 +390,17 @@ export async function localSignUp(payload) {
   const email = String(payload?.email || '').trim().toLowerCase()
   const password = String(payload?.password || '')
   const fullName = String(payload?.fullName || '').trim()
+  const username = String(payload?.username || '').trim().toLowerCase()
+  const phone = String(payload?.phone || payload?.mobile || '').trim()
   const requestedRole = String(payload?.requestedRole || '').trim().toLowerCase()
   const allowedRoles = ['substation_admin']
 
-  if (!email || !password || !fullName) {
-    throw new Error('Full name, email, ani password required aahe.')
+  if (!email || !password || !fullName || !username) {
+    throw new Error('Full name, username, email, ani password required aahe.')
+  }
+
+  if (!phone) {
+    throw new Error('Phone number required aahe.')
   }
 
   if (password.length < 8) {
@@ -416,12 +437,26 @@ export async function localSignUp(payload) {
     throw existingProfileError
   }
 
+  const { data: existingUsername, error: existingUsernameError } = await getProfileByUsername(username)
+  if (existingUsernameError) {
+    await signOut(firebaseAuth)
+    throw existingUsernameError
+  }
+  if (existingUsername?.id && String(existingUsername.id) !== String(existingProfile?.id || '')) {
+    await signOut(firebaseAuth)
+    throw new Error('Ha username already register aahe. Krupaya dusra username vapra.')
+  }
+
   const signupRole = 'substation_admin'
   const row = {
     email,
+    username,
     full_name: fullName,
+    mobile: phone,
+    phone,
     role: signupRole,
     is_active: true,
+    approval_status: 'approved',
     firebase_uid: authResult.user.uid,
     auth_user_id: authResult.user.uid,
     updated_at: createdAtIso,
@@ -520,6 +555,7 @@ export async function localListUsers(filters = {}) {
   const { data, count, error } = await query
   if (error) throw error
   let users = await applyMonthlyAutoDisable(data ?? [])
+  users = users.filter((user) => !isDeletedProfileRow(user))
 
   if (actor && role !== 'super_admin') {
     users = users.filter((user) => {

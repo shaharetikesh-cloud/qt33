@@ -26,6 +26,7 @@ export default function LoginPage() {
   })
   const [signupForm, setSignupForm] = useState({
     fullName: '',
+    username: '',
     phone: '',
     email: '',
     password: '',
@@ -57,8 +58,29 @@ export default function LoginPage() {
     setStatus('')
     setError('')
 
+    const username = String(signupForm.username || '').trim().toLowerCase()
+    if (!String(signupForm.fullName || '').trim()) {
+      setError('Full name required aahe.')
+      return
+    }
+    if (!username) {
+      setError('Username required aahe.')
+      return
+    }
+    if (!String(signupForm.phone || '').trim()) {
+      setError('Phone number required aahe.')
+      return
+    }
+    if (!String(signupForm.email || '').trim()) {
+      setError('Email required aahe.')
+      return
+    }
+
     try {
-      await signUp(signupForm)
+      await signUp({
+        ...signupForm,
+        username,
+      })
       setStatus(
         isLocalSqlMode
           ? 'Signup request submit zala. Account ready zalyanantar login karta yeil.'
@@ -290,6 +312,22 @@ export default function LoginPage() {
               />
             </div>
             <div>
+              <label htmlFor="signup-username">Username</label>
+              <input
+                id="signup-username"
+                type="text"
+                value={signupForm.username}
+                onChange={(event) =>
+                  setSignupForm((current) => ({
+                    ...current,
+                    username: event.target.value,
+                  }))
+                }
+                autoComplete="username"
+                required
+              />
+            </div>
+            <div>
               <label htmlFor="signup-phone">Phone</label>
               <input
                 id="signup-phone"
@@ -301,6 +339,7 @@ export default function LoginPage() {
                     phone: event.target.value,
                   }))
                 }
+                required
               />
             </div>
             <div>

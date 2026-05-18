@@ -27,6 +27,17 @@ import {
   buildSubstationNameMap,
   getSubstationDisplayName,
 } from '../lib/substationDisplay'
+import {
+  fetchSubstationsForCreatorLookup,
+  getSubstationCreatedStatus,
+  substationsHaveCreatorTracking,
+} from '../lib/profileSubstationCreated'
+import {
+  getUserEmailDisplay,
+  getUserFullNameDisplay,
+  getUserMobileDisplay,
+  getUserUsernameDisplay,
+} from '../lib/userDisplay'
 
 const defaultFilters = {
   search: '',
@@ -111,6 +122,11 @@ export default function UsersPage() {
   const [ownedSubstationsChoice, setOwnedSubstationsChoice] = useState([])
   const [pendingLinkSubstationId, setPendingLinkSubstationId] = useState('')
   const [repairingLinks, setRepairingLinks] = useState(false)
+  const [creatorSubstations, setCreatorSubstations] = useState([])
+  const substationCreatorTracking = useMemo(
+    () => substationsHaveCreatorTracking(creatorSubstations),
+    [creatorSubstations],
+  )
 
   useEffect(() => {
     let active = true
@@ -191,12 +207,13 @@ export default function UsersPage() {
       setError('')
 
       try {
-        const [userPayload, substationRows] = await Promise.all([
+        const [userPayload, substationRows, substationCreatorRows] = await Promise.all([
           listUsers({
             ...filters,
             substationId: isMainAdmin ? filters.substationId : actorProfileSubstationId,
           }),
           localListSubstationsForProfiles(),
+          fetchSubstationsForCreatorLookup(),
         ])
 
         if (!active) {
@@ -214,6 +231,7 @@ export default function UsersPage() {
             },
           )
           setSubstations(substationRows || [])
+          setCreatorSubstations(substationCreatorRows || [])
         })
       } catch (loadError) {
         if (active) {
@@ -906,6 +924,7 @@ export default function UsersPage() {
                 <thead>
                   <tr>
                     <th>Username</th>
+                    <th>Email</th>
                     <th>Full Name</th>
                     <th>Mobile</th>
                     <th>Role</th>
@@ -913,20 +932,27 @@ export default function UsersPage() {
                     <th>Status</th>
                     <th>Created By</th>
                     <th>Created Date</th>
+                    <th>Substation Created?</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {users.map((user) => (
                     <tr key={user.id}>
-                      <td>{user.username || '-'}</td>
-                      <td>{user.full_name || '-'}</td>
-                      <td>{user.mobile || user.phone || '-'}</td>
+                      <td>{getUserUsernameDisplay(user)}</td>
+                      <td>{getUserEmailDisplay(user)}</td>
+                      <td>{getUserFullNameDisplay(user)}</td>
+                      <td>{getUserMobileDisplay(user)}</td>
                       <td>{getRoleLabel(user.role)}</td>
                       <td>{getSubstationDisplayName(user, substationNameById)}</td>
                       <td>{user.is_active ? 'Active' : 'Inactive'}</td>
                       <td>{user.created_by_name || user.created_by || '-'}</td>
                       <td>{user.created_at || '-'}</td>
+                      <td>
+                        {getSubstationCreatedStatus(user, creatorSubstations, {
+                          hasCreatorTracking: substationCreatorTracking,
+                        })}
+                      </td>
                       <td>
                         <div className="table-actions">
                           <button
@@ -963,7 +989,7 @@ export default function UsersPage() {
                   ))}
                   {!users.length ? (
                     <tr>
-                      <td colSpan={9}>No users found for current filters.</td>
+                      <td colSpan={11}>No users found for current filters.</td>
                     </tr>
                   ) : null}
                 </tbody>

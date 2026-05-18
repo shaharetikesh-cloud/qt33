@@ -361,7 +361,7 @@ export function AuthProvider({ children }) {
     }
   }
 
-  async function signUp({ email, password, fullName, phone, requestedRole }) {
+  async function signUp({ email, password, fullName, username, phone, requestedRole }) {
     if (isOfflineLocalSingleUserProfile) {
       throw new Error('Offline local single user profile madhye signup required nahi.')
     }
@@ -374,6 +374,7 @@ export function AuthProvider({ children }) {
           email,
           password,
           fullName,
+          username,
           phone,
           requestedRole,
         })
@@ -407,7 +408,9 @@ export function AuthProvider({ children }) {
             {
               auth_user_id: data.user.id,
               email,
+              username: String(username || '').trim().toLowerCase() || email.split('@')[0],
               full_name: fullName,
+              mobile: phone,
               phone,
               role: 'substation_user',
               is_active: false,
