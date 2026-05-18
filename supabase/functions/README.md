@@ -5,7 +5,7 @@
 - `admin-create-user`
 - `admin-disable-user`
 - `admin-reset-user-password`
-- `delete-my-account` (self-service; session token only — ignores `userId` in body)
+- `delete-my-account` (self-service; session token only — ignores `userId` in body; uses local `./auth.ts` for deploy bundling)
 
 All functions:
 

@@ -3,7 +3,7 @@ import {
   jsonResponse,
   loadActorProfile,
   verifyFirebaseTokenFromRequest,
-} from '../_shared/auth.ts'
+} from './auth.ts'
 
 const ADMIN_ROLES = new Set(['super_admin', 'substation_admin', 'admin', 'main_admin', 'owner'])
 
