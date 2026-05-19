@@ -5,6 +5,47 @@ import { isLocalSqlMode } from '../lib/runtimeConfig'
 import { supabaseConfigError } from '../lib/supabase'
 import { firebaseConfigError } from '../lib/firebase'
 import Qt33OffsiteBrand from '../components/ui/Qt33OffsiteBrand'
+import AppIcon from '../components/ui/AppIcon'
+
+const SETUP_FLOW_STEPS = [
+  { step: 1, label: 'Login' },
+  { step: 2, label: 'Create Substation' },
+  { step: 3, label: 'Add Masters' },
+  { step: 4, label: 'Start Daily Entries' },
+  { step: 5, label: 'Generate Reports / Print' },
+]
+
+const LOGIN_INTRO_CARDS = [
+  {
+    icon: 'overview',
+    body:
+      'आपले 33 KV substation चे daily records, interruptions, battery, maintenance, faults, charge handover आणि reports एकाच ठिकाणी maintain करण्यासाठी QT33.in तयार केले आहे.',
+  },
+  {
+    icon: 'substation',
+    step: 2,
+    body:
+      'Login केल्यानंतर सर्वात आधी Substation menu मध्ये जा आणि आपले substation create करा.',
+  },
+  {
+    icon: 'masters',
+    step: 3,
+    body:
+      'यानंतर Masters menu मध्ये Division, Sub Division, Feeder, Battery आणि Power Transformer create करा.',
+  },
+  {
+    icon: 'dailyLog',
+    step: 4,
+    body:
+      'Master data तयार झाल्यावर DLR, interruption, battery register, maintenance, fault records, feeder account, assets account आणि history register entries सुरू करा.',
+  },
+  {
+    icon: 'reports',
+    step: 5,
+    body:
+      'Entries save केल्यानंतर reports view, print आणि record review करणे सोपे होईल.',
+  },
+]
 
 export default function LoginPage() {
   const {
@@ -153,33 +194,41 @@ export default function LoginPage() {
       <section className="auth-side-panel">
         <Qt33OffsiteBrand variant="login" />
         <p className="eyebrow">{backendLabel} Access Layer</p>
-        <h1>Unified Substation Workspace</h1>
-        <p className="muted-copy">
-          Advance DLR ERP cha operational depth ani `firebase_adv` cha modern
-          mobile-friendly workflow ekatra anaycha ha nava product base aahe.
-        </p>
+        <h1 className="login-intro-title">QT33.in — 33 KV Substation Record Management</h1>
 
-        <div className="details-grid">
-          <article className="detail-card">
-            <h3>Admin controls</h3>
-            <p>New users approve karne, roles manage karne, ani sarv data review karne.</p>
-          </article>
-          <article className="detail-card">
-            <h3>User privacy</h3>
-            <p>Normal user la fakta swata tayar kelela data disel.</p>
-          </article>
-          <article className="detail-card">
-            <h3>Hosting path</h3>
-            <p>Local dev ata, nantar Hostinger web hosting plus Android APK.</p>
-          </article>
-          <article className="detail-card">
-            <h3>Forgot password</h3>
-            <p>
-              {isLocalSqlMode
-                ? 'Local mode madhye email aivaji direct reset flow test karta yeil.'
-                : 'Supabase reset email flow ya project madhye wire kelela aahe.'}
-            </p>
-          </article>
+        <div className="login-setup-steps" aria-label="Setup flow">
+          {SETUP_FLOW_STEPS.map((item) => (
+            <span key={item.step} className="login-setup-step-pill">
+              <span className="login-setup-step-number">Step {item.step}</span>
+              <span className="login-setup-step-label">{item.label}</span>
+            </span>
+          ))}
+        </div>
+
+        <div className="login-intro-slides" aria-label="QT33.in setup guide">
+          {LOGIN_INTRO_CARDS.map((card, index) => (
+            <article
+              key={card.body.slice(0, 24)}
+              className="login-intro-slide detail-card"
+            >
+              <header className="login-intro-slide-header">
+                <span className="login-intro-slide-icon" aria-hidden="true">
+                  <AppIcon name={card.icon} size={22} />
+                </span>
+                {card.step ? (
+                  <span className="login-intro-step-badge">Step {card.step}</span>
+                ) : (
+                  <span className="login-intro-step-badge login-intro-step-badge--intro">
+                    QT33.in
+                  </span>
+                )}
+                <span className="login-intro-slide-index">
+                  {index + 1} / {LOGIN_INTRO_CARDS.length}
+                </span>
+              </header>
+              <p>{card.body}</p>
+            </article>
+          ))}
         </div>
 
       </section>
