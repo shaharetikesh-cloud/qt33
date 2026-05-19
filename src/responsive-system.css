@@ -720,26 +720,75 @@
   font-size: 0.92rem;
 }
 
+/* Launcher account drawer — backdrop must work when sidebar is collapsed */
+.app-shell-launcher-home .workspace-sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  display: block;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: rgba(6, 16, 27, 0.42);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 118;
+  transition: opacity 0.22s ease;
+}
+
+.app-shell-launcher-home .workspace-sidebar-backdrop.workspace-sidebar-backdrop-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.app-shell-launcher-home.app-shell-sidebar-collapsed .workspace-sidebar-backdrop {
+  display: block;
+}
+
+body.launcher-drawer-open {
+  overflow: hidden;
+  touch-action: none;
+}
+
 .launcher-account-drawer {
   position: fixed;
   top: 0;
   left: 0;
-  z-index: 120;
-  width: min(18rem, 86vw);
+  z-index: 125;
+  width: min(82vw, 18rem);
+  max-width: 82vw;
   height: 100dvh;
-  padding: max(12px, env(safe-area-inset-top)) 14px 14px;
+  padding: max(12px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom));
   background: var(--surface-strong, #fff);
   border-right: 1px solid var(--border, #e5e7eb);
-  box-shadow: 8px 0 24px rgba(15, 23, 42, 0.12);
+  box-shadow: 8px 0 28px rgba(15, 23, 42, 0.16);
   transform: translateX(-105%);
-  transition: transform 0.2s ease;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
+  pointer-events: none;
 }
 
 .launcher-account-drawer-open {
   transform: translateX(0);
+  pointer-events: auto;
+}
+
+.launcher-drawer-email {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #0f172a;
+  word-break: break-word;
+}
+
+.qt33-brand-link--refresh {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
 }
 
 .launcher-account-drawer-brand {
@@ -798,7 +847,7 @@
 
 /* ── Connected APK: compact mobile toolbar + icon home ── */
 .app-shell-connected-mobile .workspace-header.workspace-header-launcher {
-  padding: max(4px, env(safe-area-inset-top)) 10px 6px;
+  padding: max(2px, env(safe-area-inset-top)) 10px 4px;
   min-height: 0;
 }
 
@@ -854,19 +903,59 @@
 }
 
 .app-shell-connected-mobile .header-icon-button {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   flex-shrink: 0;
-  border-radius: 10px;
+  border-radius: 11px;
+  transform: none;
 }
 
-.app-shell-connected-mobile .workspace-sync-icon-button--active {
-  animation: connected-sync-spin 0.85s linear infinite;
+.app-shell-connected-mobile .workspace-sync-icon-button {
+  position: relative;
+}
+
+.app-shell-connected-mobile .workspace-sync-icon-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.app-shell-connected-mobile .workspace-sync-icon-spinner {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: #fff;
+  animation: connected-sync-spin 0.75s linear infinite;
+}
+
+.app-shell-connected-mobile .workspace-sync-badge {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(15, 23, 42, 0.35);
+  pointer-events: none;
+}
+
+.app-shell-connected-mobile .workspace-sync-badge--pending {
+  background: #38bdf8;
+}
+
+.app-shell-connected-mobile .workspace-sync-badge--error {
+  background: #f97316;
 }
 
 .app-shell-connected-mobile .workspace-sync-icon-button--error {
-  border-color: rgba(248, 113, 113, 0.65);
-  background: rgba(127, 29, 29, 0.35);
+  border-color: rgba(251, 146, 60, 0.75);
+}
+
+.app-shell-connected-mobile .workspace-sync-icon-button--offline {
+  opacity: 0.55;
 }
 
 .app-shell-connected-mobile .workspace-content-shell {
@@ -917,6 +1006,61 @@
 .app-shell-connected-mobile .offline-home-page--connected .offline-home-card-meta {
   font-size: 0.68rem;
   line-height: 1.15;
+  color: #64748b;
+}
+
+.app-shell-connected-mobile .offline-home-page--connected .offline-home-card-title {
+  color: #0f172a;
+  font-weight: 700;
+}
+
+/* Category tones — connected home only */
+.app-shell-connected-mobile .offline-home-card--tone-blue .offline-home-card-icon {
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+}
+
+.app-shell-connected-mobile .offline-home-card--tone-cyan .offline-home-card-icon {
+  background: rgba(14, 165, 233, 0.12);
+  color: #0369a1;
+}
+
+.app-shell-connected-mobile .offline-home-card--tone-amber .offline-home-card-icon {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+.app-shell-connected-mobile .offline-home-card--tone-teal .offline-home-card-icon {
+  background: rgba(20, 184, 166, 0.12);
+  color: #0f766e;
+}
+
+.app-shell-connected-mobile .offline-home-card--tone-purple .offline-home-card-icon {
+  background: rgba(99, 102, 241, 0.12);
+  color: #4338ca;
+}
+
+.app-shell-connected-mobile .offline-home-card--tone-indigo .offline-home-card-icon {
+  background: rgba(79, 70, 229, 0.12);
+  color: #4338ca;
+}
+
+.app-shell-connected-mobile .offline-home-card--tone-green .offline-home-card-icon {
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+}
+
+.app-shell-connected-mobile .offline-home-card--tone-slate .offline-home-card-icon {
+  background: rgba(100, 116, 139, 0.14);
+  color: #475569;
+}
+
+.app-shell-connected-mobile[data-workspace-route='dashboard'] .workspace-content-shell {
+  padding-top: 0.5rem;
+}
+
+.app-shell-connected-mobile[data-workspace-route='dashboard'] .page-stack {
+  padding-top: 0.15rem;
 }
 
 .launcher-drawer-sync-pill {

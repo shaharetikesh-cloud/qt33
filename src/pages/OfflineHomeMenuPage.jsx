@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { isConnectedAppProfile } from '../lib/appProfile'
+import { getHomeCardTone } from '../lib/homeCardTone'
 import { useAuth } from '../context/AuthContext'
 import { getVisibleNavigationGroups } from '../config/navigation'
 import AppIcon from '../components/ui/AppIcon'
@@ -51,7 +52,14 @@ export default function OfflineHomeMenuPage() {
           <Link
             key={item.to}
             to={item.to}
-            className="offline-home-card"
+            className={[
+              'offline-home-card',
+              isConnectedAppProfile
+                ? `offline-home-card--tone-${getHomeCardTone(item.to)}`
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
             onClick={() => startRouteLoading()}
           >
             <span className="offline-home-card-icon" aria-hidden="true">

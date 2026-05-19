@@ -1,4 +1,12 @@
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   findNavigationItem,
@@ -36,6 +44,9 @@ import {
   runManualSyncNow,
   subscribeSyncState,
 } from '../lib/syncEngine'
+import {
+  registerLauncherDrawerClose,
+} from '../lib/launcherDrawerBridge'
 
 const defaultGroupState = Object.fromEntries(
   navigationGroups.map((group) => [group.key, true]),
@@ -427,9 +438,43 @@ export default function AppShell() {
     return () => document.body.classList.remove('workspace-mobile-nav-open')
   }, [showMobileSidebar])
 
+  const closeLauncherDrawer = useCallback(() => {
+    setLauncherDrawerOpen(false)
+  }, [])
+
+  function toggleLauncherDrawer() {
+    setLauncherDrawerOpen((current) => !current)
+  }
+
+  function handleBrandRefresh() {
+    navigate(0)
+  }
+
   useEffect(() => {
     setLauncherDrawerOpen(false)
   }, [location.pathname])
+
+  useEffect(() => {
+    return registerLauncherDrawerClose(closeLauncherDrawer)
+  }, [closeLauncherDrawer])
+
+  useEffect(() => {
+    document.body.classList.toggle('launcher-drawer-open', launcherDrawerOpen)
+    return () => document.body.classList.remove('launcher-drawer-open')
+  }, [launcherDrawerOpen])
+
+  useEffect(() => {
+    if (!launcherDrawerOpen) {
+      return undefined
+    }
+    function handleEscape(event) {
+      if (event.key === 'Escape') {
+        closeLauncherDrawer()
+      }
+    }
+    window.addEventListener('keydown', handleEscape)
+    return () => window.removeEventListener('keydown', handleEscape)
+  }, [launcherDrawerOpen])
 
   useEffect(() => {
     if (!isCompactViewport) {
@@ -594,7 +639,7 @@ export default function AppShell() {
               <button
                 type="button"
                 className="header-icon-button"
-                onClick={() => setLauncherDrawerOpen((current) => !current)}
+                onClick={toggleLauncherDrawer}
                 aria-label={launcherDrawerOpen ? 'Close menu' : 'Open account menu'}
                 aria-expanded={launcherDrawerOpen}
               >
@@ -624,7 +669,7 @@ export default function AppShell() {
             ) : null}
 
             <div className="workspace-brand workspace-brand-qt33">
-              <Qt33OffsiteBrand variant="header" />
+              <Qt33OffsiteBrand variant="header" onRefresh={handleBrandRefresh} />
               <div className="workspace-brand-copy">
                 <strong className="workspace-brand-title">{brandTitle}</strong>
                 <span className="workspace-brand-sub">{brandSubtitle}</span>
@@ -650,39 +695,53 @@ export default function AppShell() {
 
           <div className="workspace-header-right">
             {useLauncherHomeLayout && isConnectedAppProfile ? (
-                  <>
+              <>
                 <button
                   type="button"
                   className={[
                     'header-icon-button',
                     'workspace-sync-icon-button',
-                    manualSyncBusy || syncState.syncing ? 'workspace-sync-icon-button--active' : '',
                     syncState.failed > 0 || syncState.authErrors > 0
                       ? 'workspace-sync-icon-button--error'
                       : '',
+                    !syncState.online ? 'workspace-sync-icon-button--offline' : '',
                   ]
                     .filter(Boolean)
                     .join(' ')}
-                  onClick={() => void handleManualSync()}
-                  disabled={!syncState.online}
+                  onClick={() => navigate('/app/sync-monitor')}
                   title={
                     !syncState.online
-                      ? 'Offline'
+                      ? 'Offline — open Sync Monitor'
                       : manualSyncBusy || syncState.syncing
                         ? 'Syncing…'
                         : syncState.failed > 0 || syncState.authErrors > 0
-                          ? 'Sync issue — tap to retry'
-                          : 'Sync now'
+                          ? 'Sync issue — open Sync Monitor'
+                          : syncState.pending > 0
+                            ? `${syncState.pending} pending — Sync Monitor`
+                            : 'Sync Monitor'
                   }
-                  aria-label="Sync"
+                  aria-label="Sync Monitor"
                 >
-                  <AppIcon name="sync" size={18} />
+                  <span className="workspace-sync-icon-inner" aria-hidden="true">
+                    {manualSyncBusy || syncState.syncing ? (
+                      <span className="workspace-sync-icon-spinner" />
+                    ) : (
+                      <AppIcon name="sync" size={18} />
+                    )}
+                  </span>
+                  {syncState.pending > 0 && !syncState.syncing && !manualSyncBusy ? (
+                    <span className="workspace-sync-badge workspace-sync-badge--pending" />
+                  ) : null}
+                  {syncState.failed > 0 || syncState.authErrors > 0 ? (
+                    <span className="workspace-sync-badge workspace-sync-badge--error" />
+                  ) : null}
                 </button>
                 <button
                   type="button"
                   className="header-icon-button"
-                  onClick={() => setLauncherDrawerOpen(true)}
+                  onClick={toggleLauncherDrawer}
                   aria-label="Account menu"
+                  aria-expanded={launcherDrawerOpen}
                 >
                   <AppIcon name="profile" size={18} />
                 </button>
@@ -837,7 +896,7 @@ export default function AppShell() {
             aria-label="Close account menu"
             aria-hidden={!launcherDrawerOpen}
             tabIndex={launcherDrawerOpen ? 0 : -1}
-            onClick={() => setLauncherDrawerOpen(false)}
+            onClick={closeLauncherDrawer}
           />
           <aside
             className={[
@@ -850,8 +909,10 @@ export default function AppShell() {
             aria-hidden={!launcherDrawerOpen}
           >
             <div className="launcher-account-drawer-brand">
-              <Qt33OffsiteBrand variant="header" />
-              <strong>{currentUserName}</strong>
+              <Qt33OffsiteBrand variant="header" onRefresh={handleBrandRefresh} />
+              <strong className="launcher-drawer-email">
+                {profile?.email || session?.user?.email || '—'}
+              </strong>
               <span className="muted-copy">{resolveDisplayUsername(profile, session?.user)}</span>
               <span className="muted-copy">{roleLabel || 'User'}</span>
               {isConnectedAppProfile ? (
@@ -884,7 +945,7 @@ export default function AppShell() {
               type="button"
               className="workspace-profile-action"
               onClick={() => {
-                setLauncherDrawerOpen(false)
+                closeLauncherDrawer()
                 navigate('/app/session')
               }}
             >
@@ -896,7 +957,7 @@ export default function AppShell() {
                 type="button"
                 className="workspace-profile-action"
                 onClick={() => {
-                  setLauncherDrawerOpen(false)
+                  closeLauncherDrawer()
                   navigate('/app/session')
                 }}
               >
@@ -908,7 +969,10 @@ export default function AppShell() {
               <button
                 type="button"
                 className="workspace-profile-action workspace-profile-action-danger"
-                onClick={() => void signOut()}
+                onClick={() => {
+                  closeLauncherDrawer()
+                  void signOut()
+                }}
                 disabled={!session || authBusy}
               >
                 <AppIcon name="signOut" size={16} />

@@ -19,7 +19,11 @@ import AppShell from './components/AppShell'
 
 import { AuthProvider, useAuth } from './context/AuthContext'
 
-import { useLauncherHomeLayout } from './lib/appProfile'
+import { isConnectedAppProfile, useLauncherHomeLayout } from './lib/appProfile'
+import {
+  isLauncherDrawerOpen,
+  requestLauncherDrawerClose,
+} from './lib/launcherDrawerBridge'
 
 import { startRouteLoading, stopRouteLoading, subscribePageLoading } from './lib/pageLoading'
 
@@ -244,6 +248,11 @@ function NativeBackButtonHandler() {
       }
       backBusy = true
       try {
+        if (isLauncherDrawerOpen()) {
+          requestLauncherDrawerClose()
+          return
+        }
+
         const atHome =
           location.pathname === '/app' || location.pathname === '/app/'
 
@@ -409,13 +418,9 @@ function PublicPage({ children }) {
 
 function GlobalLoadingLayer() {
 
-  if (isOfflineLocalSingleUserProfile) {
-
+  if (isOfflineLocalSingleUserProfile || isConnectedAppProfile) {
     return null
-
   }
-
-
 
   const location = useLocation()
 
