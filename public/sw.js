@@ -1,5 +1,5 @@
-const APP_CACHE = 'unified-msedcl-shell-v3'
-const RUNTIME_CACHE = 'unified-msedcl-runtime-v3'
+const APP_CACHE = 'unified-msedcl-shell-v4'
+const RUNTIME_CACHE = 'unified-msedcl-runtime-v4'
 const SHELL_FILES = ['./', './index.html', './manifest.webmanifest', './favicon.svg']
 
 self.addEventListener('install', (event) => {
