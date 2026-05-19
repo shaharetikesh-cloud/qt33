@@ -109,7 +109,7 @@ Deno.serve(async (request) => {
     assertScopedAccess(actor, targetUser.substation_id, targetUser.role)
     assertCanHardDeleteTarget(actor, targetUser)
 
-    const relatedDeleted = await purgeUserRelatedData(admin, targetUser)
+    const { counts: relatedDeleted, warnings } = await purgeUserRelatedData(admin, targetUser)
 
     const { error: profileDeleteError } = await admin.from('profiles').delete().eq('id', targetUser.id)
     if (profileDeleteError) {
@@ -127,16 +127,19 @@ Deno.serve(async (request) => {
         targetProfileId: targetUser.id,
         targetRole: targetUser.role,
         relatedDeleted,
+        warnings,
         firebaseDeleted: firebaseResult.firebaseDeleted,
       },
     })
 
     return corsJsonResponse(200, {
+      success: true,
       ok: true,
       profileDeleted: true,
       firebaseDeleted: firebaseResult.firebaseDeleted,
       firebaseWarning: firebaseResult.firebaseWarning || undefined,
       relatedDeleted,
+      warnings: warnings.length ? warnings : undefined,
       message: 'User and related data permanently deleted.',
     })
   } catch (error) {
