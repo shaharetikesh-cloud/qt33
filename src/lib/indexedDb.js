@@ -490,6 +490,31 @@ export async function idbRequeueOutboxByStatus(statuses = ['failed']) {
   return changed
 }
 
+export async function idbPutOutboxItem(item) {
+  if (!item?.queue_id) {
+    throw new Error('queue_id is required for outbox put.')
+  }
+  const db = await openDb()
+  if (!db) {
+    const snapshot = await readPreferencesSnapshot()
+    const index = snapshot.outbox.findIndex((row) => row.queue_id === item.queue_id)
+    const next = [...snapshot.outbox]
+    if (index >= 0) {
+      next[index] = item
+    } else {
+      next.push(item)
+    }
+    await writePreferencesSnapshot({
+      ...snapshot,
+      outbox: next,
+    })
+    return
+  }
+  await runTransaction([OUTBOX_STORE], 'readwrite', (tx) => {
+    tx.objectStore(OUTBOX_STORE).put(item)
+  })
+}
+
 export async function idbUpdateOutboxStatus(queueId, status, patch = {}) {
   const db = await openDb()
   if (!db) {

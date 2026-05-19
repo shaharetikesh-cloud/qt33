@@ -20,6 +20,13 @@ import {
 import { firebaseAuth } from './firebase'
 import { ensureFirebaseIdToken, waitForSupabaseAccessToken } from './authSession'
 import { isWebAppProfile } from './appProfile'
+import {
+  buildImportOwnershipContext,
+  extractRowOwnershipForDiagnostics,
+  normalizePayloadForOwnership,
+  repairPendingImportOwnership,
+  resolveSubstationNameForProfile,
+} from './importOwnershipRepair'
 
 const listeners = new Set()
 let syncInFlight = false
@@ -37,6 +44,8 @@ let syncPauseReason = ''
 let auth401Latch = false
 let pendingAuthResume = false
 let loginStabilized = false
+let rlsRepairAttempted = false
+let rlsDiagnosticLogged = false
 const realtimeChangedScopes = new Set()
 const REALTIME_FLUSH_DEBOUNCE_MS = 450
 const REALTIME_BATCH_LIMIT = 12
@@ -59,7 +68,7 @@ const SYNC_PAUSE_MESSAGES = {
   [SYNC_PAUSE_REASONS.AUTH_403]:
     'Sync paused: substation access policy blocked cloud sync (HTTP 403).',
   [SYNC_PAUSE_REASONS.RLS_403]:
-    'Sync paused: substation access policy blocked cloud sync (HTTP 403).',
+    'Sync paused: imported records need substation ownership repair.',
   [SYNC_PAUSE_REASONS.LOGIN_REQUIRED]:
     'Sync paused: login required for cloud sync.',
   [SYNC_PAUSE_REASONS.SYNC_AUTH_CLIENT_MODE_ERROR]:
@@ -451,6 +460,8 @@ export function stopSyncEngine() {
   syncAuthBound = false
   syncState.authBound = false
   loginStabilized = false
+  rlsRepairAttempted = false
+  rlsDiagnosticLogged = false
   pendingAuthResume = false
   if (syncTimer) {
     clearTimeout(syncTimer)
@@ -635,6 +646,8 @@ export async function stabilizeSyncForProfile(profile) {
     }
 
     bindSyncAuthContext({ profile })
+    const substationName = await resolveSubstationNameForProfile(profile)
+    await repairPendingImportOwnership(profile, { substationName })
     const session = await safeGetSyncAuthState({ forceRefresh: true, waitForToken: true })
     if (session.clientModeError) {
       pauseSyncForAuthBlock(
@@ -862,6 +875,90 @@ function listChangedFields(current = {}, incoming = {}) {
   return [...fields].filter((field) => JSON.stringify(current[field]) !== JSON.stringify(incoming[field]))
 }
 
+function buildErpRecordRow(operation, authReady, mergedPayload) {
+  const profile = boundSyncProfile || {}
+  const context = buildImportOwnershipContext(profile)
+  const authUserId = String(authReady.session?.authUserId || context.authUserId || '').trim()
+  const payload = normalizePayloadForOwnership(mergedPayload || {}, context)
+  const substation_id = context.isGlobalAdmin
+    ? String(
+        context.substationId ||
+          payload.substation_id ||
+          payload.substationId ||
+          '',
+      ).trim() || null
+    : String(context.substationId || '').trim() || null
+
+  return {
+    id: operation.id,
+    scope: operation.entity_type || operation.scope,
+    payload,
+    updated_at: new Date().toISOString(),
+    client_updated_at: operation.client_updated_at || operation.updated_at,
+    updated_by: authUserId || null,
+    device_id: operation.device_id || null,
+    substation_id,
+    owner_user_id: authUserId || null,
+    version: Number(operation.version || 1),
+    deleted: false,
+  }
+}
+
+async function logPreSyncRlsDiagnostics(operation, row) {
+  if (rlsDiagnosticLogged) {
+    return
+  }
+  rlsDiagnosticLogged = true
+  const profile = boundSyncProfile || {}
+  const context = buildImportOwnershipContext(profile)
+  const details = extractRowOwnershipForDiagnostics(operation, row, context)
+  console.info('[sync:rls-pre-upsert]', details)
+}
+
+async function tryRepairImportOwnershipOnRls() {
+  if (rlsRepairAttempted || !boundSyncProfile) {
+    return { repaired: 0 }
+  }
+  rlsRepairAttempted = true
+  const substationName = await resolveSubstationNameForProfile(boundSyncProfile)
+  const result = await repairPendingImportOwnership(boundSyncProfile, { substationName })
+  if (result.repaired > 0) {
+    console.info('[sync] import-ownership-repair', result)
+    clearSyncPause({ keepAuth401Latch: false })
+    auth401Latch = false
+    cloudSyncAvailable = null
+    cloudProbeAuthBackoffUntil = 0
+    rlsDiagnosticLogged = false
+    await idbRequeueOutboxByStatus(['auth_error', 'failed'])
+    scheduleSync(200)
+  }
+  return result
+}
+
+export async function repairImportOwnershipAndRetrySync() {
+  if (!boundSyncProfile || !isProfileSyncReady(boundSyncProfile)) {
+    return { repaired: 0, ok: false }
+  }
+  try {
+    rlsRepairAttempted = false
+    rlsDiagnosticLogged = false
+    const substationName = await resolveSubstationNameForProfile(boundSyncProfile)
+    const result = await repairPendingImportOwnership(boundSyncProfile, { substationName })
+    clearSyncPause({ keepAuth401Latch: false })
+    auth401Latch = false
+    cloudSyncAvailable = null
+    cloudProbeAuthBackoffUntil = 0
+    loginStabilized = true
+    await idbRequeueOutboxByStatus(['auth_error', 'failed'])
+    scheduleSync(120)
+    emitSyncState()
+    return { ...result, ok: true }
+  } catch (error) {
+    handleSyncEngineError(error, 'repair_import_ownership')
+    return { repaired: 0, ok: false }
+  }
+}
+
 async function detectAndMergeConflict(existing, operation) {
   const existingPayload = existing?.payload || {}
   const incomingPayload = operation.payload || {}
@@ -929,37 +1026,16 @@ async function applyUpsert(operation) {
     ...mergeResult.mergedPayload,
     __sync_meta: {
       ...(mergeResult.mergedPayload?.__sync_meta || {}),
-      updated_by: operation.updated_by || '',
+      updated_by: authReady.session?.authUserId || operation.updated_by || '',
       device_id: operation.device_id || '',
       client_updated_at: operation.client_updated_at || operation.updated_at,
       base_server_updated_at: operation.base_server_updated_at || '',
       operation_type: operation.operation_type,
     },
   }
-  const row = {
-    id: operation.id,
-    scope,
-    payload,
-    // Use DB server time ordering to avoid cross-device clock skew.
-    updated_at: new Date().toISOString(),
-    client_updated_at: operation.client_updated_at || operation.updated_at,
-    updated_by: operation.updated_by || authReady.session?.authUserId || null,
-    device_id: operation.device_id || null,
-    substation_id:
-      payload.substationId ||
-      payload.substation_id ||
-      boundSyncProfile?.substation_id ||
-      null,
-    owner_user_id:
-      payload.ownerUserId ||
-      payload.owner_user_id ||
-      authReady.session?.authUserId ||
-      boundSyncProfile?.auth_user_id ||
-      boundSyncProfile?.firebase_uid ||
-      null,
-    version: mergeResult.mergedVersion,
-    deleted: false,
-  }
+  const row = buildErpRecordRow(operation, authReady, payload)
+  row.version = mergeResult.mergedVersion
+  await logPreSyncRlsDiagnostics(operation, row)
   const { data, error } = await supabase
     .from('erp_records')
     .upsert(row, { onConflict: 'id' })
@@ -1072,6 +1148,7 @@ export async function triggerSync() {
   }
   await idbRequeueOutboxByStatus(['auth_error'])
 
+  rlsDiagnosticLogged = false
   syncInFlight = true
   syncState.syncing = true
   syncState.runTotal = 0
@@ -1128,6 +1205,16 @@ export async function triggerSync() {
           const authMessage = `${authReason || 'AUTH'} HTTP ${syncState.lastAuthStatusCode || 'unknown'}: ${
             error instanceof Error ? error.message : 'Authorization failed'
           }`
+          if (
+            authReason === SYNC_PAUSE_REASONS.RLS_403 &&
+            !rlsRepairAttempted &&
+            boundSyncProfile
+          ) {
+            const repair = await tryRepairImportOwnershipOnRls()
+            if (repair.repaired > 0) {
+              break
+            }
+          }
           if (authReason === SYNC_PAUSE_REASONS.SYNC_AUTH_CLIENT_MODE_ERROR) {
             pauseSyncForAuthBlock(authReason, error)
           } else if (isAuth401SyncError(error)) {

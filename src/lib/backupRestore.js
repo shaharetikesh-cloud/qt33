@@ -4,6 +4,8 @@ import { APP_VERSION_NAME } from './appVersion'
 import { appName } from './runtimeConfig'
 import { getNowIso } from './storageAdapter'
 import { firebaseAuth } from './firebase'
+import { isLocalSqlMode } from './runtimeConfig'
+import { normalizeRecordForCloudSync } from './importOwnershipRepair'
 
 export const BACKUP_VERSION = '3'
 export const BACKUP_SCHEMA_VERSION = 'erp-records-v1'
@@ -402,38 +404,21 @@ export function mergeBackupData(current = {}, incoming = {}) {
 }
 
 function normalizeImportedRecordForSync(record, profile) {
-  const normalized = { ...record }
-  const substationId = String(profile?.substation_id || '').trim()
-  const authUserId = String(
-    firebaseAuth?.currentUser?.uid ||
-      profile?.auth_user_id ||
-      profile?.firebase_uid ||
-      '',
-  ).trim()
-
-  if (substationId) {
-    normalized.substationId = substationId
-    normalized.substation_id = substationId
+  if (!profile || !isLocalSqlMode) {
+    return record
   }
-
-  if (authUserId) {
-    normalized.ownerUserId = normalized.ownerUserId || authUserId
-    normalized.owner_user_id = normalized.owner_user_id || authUserId
-    normalized.updated_by = normalized.updated_by || authUserId
-    normalized.updatedBy = normalized.updatedBy || authUserId
-  }
-
-  normalized.sync_status = 'pending'
-  normalized.deleted_at = null
-  normalized.deletedAt = null
-  return normalized
+  return normalizeRecordForCloudSync(record, profile)
 }
 
 function toIdbRecord(scope, record, profile = null) {
   const scopedRecord = profile ? normalizeImportedRecordForSync(record, profile) : record
   const updatedAt = scopedRecord.updated_at || scopedRecord.updatedAt || getNowIso()
   const authUserId = String(
-    profile?.auth_user_id || profile?.firebase_uid || scopedRecord.updated_by || '',
+    firebaseAuth?.currentUser?.uid ||
+      profile?.auth_user_id ||
+      profile?.firebase_uid ||
+      scopedRecord.updated_by ||
+      '',
   ).trim()
   return {
     id: recordKey(scopedRecord) || crypto.randomUUID(),

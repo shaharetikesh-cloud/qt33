@@ -42,6 +42,7 @@ import {
   configureRealtimeSync,
   isProfileSyncReady,
   isSyncEnginePaused,
+  repairImportOwnershipAndRetrySync,
   runForceSyncNow,
   runManualSyncNow,
   subscribeSyncState,
@@ -149,6 +150,9 @@ export default function AppShell() {
   const [manualSyncBusy, setManualSyncBusy] = useState(false)
   const [manualSyncNote, setManualSyncNote] = useState('')
   const [forceSyncBusy, setForceSyncBusy] = useState(false)
+  const [repairSyncBusy, setRepairSyncBusy] = useState(false)
+  const showRepairImportSync =
+    syncState.pauseReason === 'RLS_403' || syncState.pauseReason === 'AUTH_403'
 
   const isCompactViewport = viewportWidth <= 1080
   const isPhoneViewport = viewportWidth <= 760
@@ -379,6 +383,26 @@ export default function AppShell() {
       }
     } finally {
       setManualSyncBusy(false)
+    }
+  }
+
+  async function handleRepairImportSync() {
+    if (repairSyncBusy || syncState.syncing) {
+      return
+    }
+    setRepairSyncBusy(true)
+    setManualSyncNote('')
+    try {
+      const result = await repairImportOwnershipAndRetrySync()
+      setManualSyncNote(
+        result.ok
+          ? `Repaired ${result.repaired || 0} local record(s) and resumed sync.`
+          : 'Repair could not run. Check login and profile.',
+      )
+    } catch (error) {
+      setManualSyncNote(error?.message || 'Repair and retry failed.')
+    } finally {
+      setRepairSyncBusy(false)
     }
   }
 
@@ -660,6 +684,19 @@ export default function AppShell() {
               >
                 {manualSyncBusy || syncState.syncing ? 'Syncing...' : 'Sync now'}
               </button>
+              {showRepairImportSync ? (
+                <button
+                  type="button"
+                  className="ghost-light-button small-button"
+                  onClick={() => void handleRepairImportSync()}
+                  disabled={!syncState.online || repairSyncBusy || syncState.syncing}
+                  title="Repair imported record ownership and retry sync"
+                >
+                  {repairSyncBusy || syncState.syncing
+                    ? 'Repairing...'
+                    : 'Repair Imported Records & Retry Sync'}
+                </button>
+              ) : null}
               {isMainAdmin ? (
                 <button
                   type="button"

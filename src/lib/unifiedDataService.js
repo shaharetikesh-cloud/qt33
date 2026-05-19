@@ -48,6 +48,7 @@ import {
   validateBackupSnapshot,
   wrapBackupSnapshot,
 } from './backupRestore'
+import { repairPendingImportOwnership, resolveSubstationNameForProfile } from './importOwnershipRepair'
 import { isProfileSyncReady, stabilizeSyncForProfile } from './syncEngine'
 
 const MASTERS_SCOPE = 'masters'
@@ -1341,6 +1342,8 @@ export async function importBackupSnapshot(snapshot, actor, options = {}) {
         { mode: 'full' },
       )
       if (actor && isProfileSyncReady(actor)) {
+        const substationName = await resolveSubstationNameForProfile(actor)
+        await repairPendingImportOwnership(actor, { substationName })
         await stabilizeSyncForProfile(actor)
       }
     } else {
