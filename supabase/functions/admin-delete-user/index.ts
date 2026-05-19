@@ -5,6 +5,7 @@ import {
   loadActorProfile,
   verifyFirebaseTokenFromRequest,
 } from '../_shared/auth.ts'
+import { insertDeletedUserTombstone } from '../_shared/deletedUsers.ts'
 import { deleteFirebaseUserByUid } from '../_shared/firebaseAdminDelete.ts'
 import { purgeUserRelatedData } from './purgeRelatedData.ts'
 
@@ -113,6 +114,16 @@ Deno.serve(async (request) => {
 
     const { counts: relatedDeleted, warnings } = await purgeUserRelatedData(admin, targetUser)
 
+    await insertDeletedUserTombstone(admin, {
+      email: targetUser.email,
+      username: targetUser.username,
+      firebase_uid: targetUser.firebase_uid,
+      auth_user_id: targetUser.auth_user_id,
+      deleted_profile_id: targetUser.id,
+      deleted_by_profile_id: actor.id,
+      delete_reason: 'admin_hard_delete',
+    })
+
     const { error: profileDeleteError } = await admin.from('profiles').delete().eq('id', targetUser.id)
     if (profileDeleteError) {
       return corsJsonResponse(400, { error: profileDeleteError.message })
@@ -146,6 +157,9 @@ Deno.serve(async (request) => {
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unauthorized request.'
+    if (message.includes('deleted_users table missing')) {
+      return corsJsonResponse(400, { error: message })
+    }
     const status =
       message.includes('cannot delete') ||
       message.includes('Insufficient permission') ||

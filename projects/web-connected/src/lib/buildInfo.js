@@ -1,5 +1,5 @@
 /** Shipped build marker — bump when deploying user-create / substation fixes. */
-export const BUILD_COMMIT = 'admin-delete-user-owned-substation-uuid-fix'
+export const BUILD_COMMIT = 'admin-deleted-user-login-block-tombstone-fix'
 
 export const BUILD_MARKER = `Build commit: ${BUILD_COMMIT}`
 

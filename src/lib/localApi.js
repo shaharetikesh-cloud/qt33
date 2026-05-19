@@ -16,6 +16,12 @@ import {
   reload,
 } from 'firebase/auth'
 import { adminHardDeleteUser } from './adminDeleteUser'
+import {
+  assertNotAdminDeletedUser,
+  assertSignupNotAdminDeleted,
+  ADMIN_DELETED_LOGIN_MESSAGE,
+  PROFILE_MISSING_LOGIN_MESSAGE,
+} from './deletedUsers'
 import { firebaseAuth } from './firebase'
 import { firebaseApp } from './firebase'
 import { isOfflineLocalSingleUserProfile } from './runtimeConfig'
@@ -214,7 +220,13 @@ function getFallbackFullName(user) {
   return raw.split('@')[0] || 'User'
 }
 
-async function ensureProfileForFirebaseUser(user, options = {}) {
+async function signOutFirebaseSession() {
+  if (firebaseAuth?.currentUser) {
+    await signOut(firebaseAuth)
+  }
+}
+
+async function resolveProfileForFirebaseLogin(user, options = {}) {
   if (!supabase || !user?.uid) {
     return null
   }
@@ -224,12 +236,23 @@ async function ensureProfileForFirebaseUser(user, options = {}) {
   const role = String(options.role || 'normal_user').trim().toLowerCase()
   const isActive = options.isActive === undefined ? true : Boolean(options.isActive)
 
+  await assertNotAdminDeletedUser(supabase, {
+    email,
+    firebaseUid: user.uid,
+    authUserId: user.uid,
+    username: options.username,
+  })
+
   const { data: uidProfile, error: uidProfileError } = await getProfileByFirebaseUid(user.uid)
   if (uidProfileError) {
     throw uidProfileError
   }
 
   if (uidProfile) {
+    if (isDeletedProfileRow(uidProfile)) {
+      await signOutFirebaseSession()
+      throw new Error(ADMIN_DELETED_LOGIN_MESSAGE)
+    }
     return uidProfile
   }
 
@@ -240,6 +263,11 @@ async function ensureProfileForFirebaseUser(user, options = {}) {
     }
 
     if (emailProfile?.id) {
+      if (isDeletedProfileRow(emailProfile)) {
+        await signOutFirebaseSession()
+        throw new Error(ADMIN_DELETED_LOGIN_MESSAGE)
+      }
+
       const patch = {
         firebase_uid: user.uid,
         auth_user_id: user.uid,
@@ -271,43 +299,22 @@ async function ensureProfileForFirebaseUser(user, options = {}) {
       if (updateError) {
         throw updateError
       }
+      if (isDeletedProfileRow(updatedByEmail)) {
+        await signOutFirebaseSession()
+        throw new Error(ADMIN_DELETED_LOGIN_MESSAGE)
+      }
       return updatedByEmail
     }
   }
 
-  const insertRow = {
+  await assertNotAdminDeletedUser(supabase, {
     email,
-    firebase_uid: user.uid,
-    auth_user_id: user.uid,
-    full_name: fullName,
-    role,
-    is_active: isActive,
-  }
-  let { data: inserted, error: insertError } = await supabase
-    .from('profiles')
-    .insert(insertRow)
-    .select('*')
-    .single()
-  if (isBigintTypeMismatch(insertError)) {
-    logColumnTypeMismatch('profiles.insert(auth_user_id)', insertError, {
-      firebaseUid: user.uid,
-    })
-    const fallbackRow = { ...insertRow }
-    delete fallbackRow.auth_user_id
-    const fallback = await supabase
-      .from('profiles')
-      .insert(fallbackRow)
-      .select('*')
-      .single()
-    inserted = fallback.data
-    insertError = fallback.error
-  }
-
-  if (insertError) {
-    throw insertError
-  }
-
-  return inserted
+    firebaseUid: user.uid,
+    authUserId: user.uid,
+    username: options.username,
+  })
+  await signOutFirebaseSession()
+  throw new Error(PROFILE_MISSING_LOGIN_MESSAGE)
 }
 
 async function applySubstationAdminSessionRepair(profile) {
@@ -326,12 +333,17 @@ export async function fetchLocalSession() {
   if (!firebaseAuth?.currentUser || !supabase) {
     return { session: null, profile: null }
   }
-  const token = await getAuthToken()
-  let profile = await ensureProfileForFirebaseUser(firebaseAuth.currentUser)
-  profile = await applySubstationAdminSessionRepair(profile)
-  return {
-    session: { token, user: firebaseAuth.currentUser },
-    profile: profile || null,
+  try {
+    const token = await getAuthToken()
+    let profile = await resolveProfileForFirebaseLogin(firebaseAuth.currentUser)
+    profile = await applySubstationAdminSessionRepair(profile)
+    return {
+      session: { token, user: firebaseAuth.currentUser },
+      profile: profile || null,
+    }
+  } catch {
+    await signOutFirebaseSession()
+    return { session: null, profile: null }
   }
 }
 
@@ -346,7 +358,9 @@ export async function localSignIn(credentials) {
   }
 
   let email = identifier
+  let loginUsername = ''
   if (!identifier.includes('@')) {
+    loginUsername = identifier.toLowerCase()
     const { data: matchedProfile, error: lookupError } = await supabase
       .from('profiles')
       .select('email')
@@ -364,6 +378,11 @@ export async function localSignIn(credentials) {
     email = matchedProfile.email
   }
 
+  await assertNotAdminDeletedUser(supabase, {
+    email: email.toLowerCase(),
+    username: loginUsername,
+  })
+
   const result = await signInWithEmailAndPassword(firebaseAuth, email, credentials.password)
   await reload(result.user)
   if (!result.user.emailVerified) {
@@ -375,7 +394,10 @@ export async function localSignIn(credentials) {
     await signOut(firebaseAuth)
     throw new Error('Login session not ready. Please try again.')
   }
-  let profile = await ensureProfileForFirebaseUser(result.user, { emailVerified: true })
+  let profile = await resolveProfileForFirebaseLogin(result.user, {
+    emailVerified: true,
+    username: loginUsername,
+  })
   profile = await applySubstationAdminSessionRepair(profile)
   if (profile?.id) {
     await supabase
@@ -418,6 +440,8 @@ export async function localSignUp(payload) {
   if (!allowedRoles.includes(requestedRole)) {
     throw new Error('Public signup madhye fakta Substation Admin role allowed aahe.')
   }
+
+  await assertSignupNotAdminDeleted(supabase, { email, username })
 
   const signInMethods = await fetchSignInMethodsForEmail(firebaseAuth, email)
   if (Array.isArray(signInMethods) && signInMethods.length > 0) {
@@ -709,6 +733,11 @@ export async function localCreateUser(data, actor = null) {
   if (password.length < 8) {
     throw new Error('Password kamit kami 8 characters cha hava.')
   }
+
+  await assertSignupNotAdminDeleted(supabase, {
+    email,
+    username,
+  })
 
   const secondaryApp = initializeApp(firebaseApp.options, `admin-create-${Date.now()}`)
   const secondaryAuth = getAuth(secondaryApp)

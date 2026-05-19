@@ -1,3 +1,4 @@
+import { assertNotDeletedForCreate } from '../_shared/deletedUsers.ts'
 import {
   assertActorCanManageUsers,
   assertScopedAccess,
@@ -117,6 +118,12 @@ Deno.serve(async (request) => {
       })
     }
 
+    const admin = getAdminClient()
+    await assertNotDeletedForCreate(admin, {
+      email,
+      username: body.username,
+    })
+
     const firebaseWebApiKey = Deno.env.get('FIREBASE_WEB_API_KEY') || ''
     if (!firebaseWebApiKey) {
       throw new Error('FIREBASE_WEB_API_KEY missing.')
@@ -155,7 +162,6 @@ Deno.serve(async (request) => {
       emailVerification = await sendFirebaseVerificationEmail(firebaseWebApiKey, idToken)
     }
 
-    const admin = getAdminClient()
     const profileRow = {
       firebase_uid: createFirebasePayload.localId,
       auth_user_id: createFirebasePayload.localId,
@@ -199,8 +205,8 @@ Deno.serve(async (request) => {
       emailVerification,
     })
   } catch (error) {
-    return jsonResponse(401, {
-      error: error instanceof Error ? error.message : 'Unauthorized request.',
-    })
+    const message = error instanceof Error ? error.message : 'Unauthorized request.'
+    const status = message.includes('deleted by admin') ? 400 : 401
+    return jsonResponse(status, { error: message })
   }
 })
