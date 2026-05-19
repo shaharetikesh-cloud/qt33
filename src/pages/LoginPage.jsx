@@ -495,7 +495,17 @@ export default function LoginPage() {
         ) : null}
 
         <p className="auth-footer-links muted-copy">
+          <Link to="/">Home</Link>
+          {' · '}
+          <Link to="/about">About</Link>
+          {' · '}
+          <Link to="/features">Features</Link>
+          {' · '}
+          <Link to="/faq">FAQ</Link>
+          {' · '}
           <Link to="/privacy-policy">Privacy Policy</Link>
+          {' · '}
+          <Link to="/terms">Terms</Link>
           {' · '}
           <Link to="/delete-account">Delete account</Link>
         </p>

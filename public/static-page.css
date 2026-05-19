@@ -1,0 +1,45 @@
+:root {
+  color-scheme: light;
+  font-family: Arial, Helvetica, sans-serif;
+  line-height: 1.6;
+  color: #111827;
+}
+body {
+  margin: 0;
+  background: #f8fafc;
+}
+.wrap {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+}
+.card {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  padding: 20px;
+  margin-bottom: 16px;
+}
+header.site {
+  background: #fff;
+  border-bottom: 1px solid #e5e7eb;
+  padding: 12px 16px;
+}
+header.site nav a {
+  margin-right: 12px;
+  color: #0f766e;
+  text-decoration: none;
+}
+footer.site {
+  margin-top: 24px;
+  font-size: 0.9rem;
+  color: #475569;
+}
+footer.site a {
+  margin-right: 10px;
+  color: #0f766e;
+}
+h1,
+h2 {
+  color: #0f172a;
+}

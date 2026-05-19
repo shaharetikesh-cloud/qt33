@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import PublicSiteLayout from '../components/PublicSiteLayout'
 
 const LAST_UPDATED = '19 May 2026'
 const CONTACT_EMAIL = 'shaharetikesh@gmail.com'
@@ -6,15 +7,11 @@ const SITE_URL = 'https://qt33.in'
 
 export default function PrivacyPolicyPage() {
   return (
-    <div className="public-page-shell page-stack privacy-policy-page">
-      <div className="public-page-inner">
-        <section className="content-card">
-          <p className="eyebrow">QT33</p>
-          <h1>Privacy Policy</h1>
-          <p className="muted-copy">
-            <strong>Last updated:</strong> {LAST_UPDATED} | <strong>Website:</strong>{' '}
-            <a href={SITE_URL}>{SITE_URL}</a>
-          </p>
+    <PublicSiteLayout
+      title="Privacy Policy"
+      description={`Last updated: ${LAST_UPDATED}. Website: ${SITE_URL}`}
+    >
+        <section className="content-card privacy-policy-page">
           <p>
             This Privacy Policy describes how QT33 (33 KV substation record management) collects,
             uses, stores, and deletes information across the QT33 web app (
@@ -218,7 +215,6 @@ export default function PrivacyPolicyPage() {
             <Link to="/login">Return to login</Link>
           </p>
         </section>
-      </div>
-    </div>
+    </PublicSiteLayout>
   )
 }

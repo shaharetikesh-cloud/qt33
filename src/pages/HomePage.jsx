@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { localGetDashboardSummary, localTrackVisitor } from '../lib/localApi'
 import AppIcon from '../components/ui/AppIcon'
-import ContentPageAd from '../components/ContentPageAd'
 import { isLocalSqlMode, isOfflineLocalSingleUserProfile } from '../lib/runtimeConfig'
 import {
   listDlrRecords,
@@ -11,11 +10,11 @@ import {
 } from '../lib/unifiedDataService'
 
 const quickActions = [
-  { to: '/daily-log', label: 'Open Daily Log', description: 'Hourly chart entry and feeder analytics.', moduleKey: 'daily_log' },
-  { to: '/faults', label: 'Open Fault Register', description: 'Daily fault entry and fault sheet.', moduleKey: 'faults' },
-  { to: '/report-center', label: 'Open Reports', description: 'Monthly reports and print previews.', moduleKey: 'reports' },
-  { to: '/notices', label: 'Open Notice Board', description: 'Office notices and live instructions.', moduleKey: 'notices' },
-  { to: '/feedback', label: 'Open Feedback', description: 'Suggestions, issues, and improvement requests.', moduleKey: 'feedback' },
+  { to: '/app/daily-log', label: 'Open Daily Log', description: 'Hourly chart entry and feeder analytics.', moduleKey: 'daily_log' },
+  { to: '/app/faults', label: 'Open Fault Register', description: 'Daily fault entry and fault sheet.', moduleKey: 'faults' },
+  { to: '/app/report-center', label: 'Open Reports', description: 'Monthly reports and print previews.', moduleKey: 'reports' },
+  { to: '/app/notices', label: 'Open Notice Board', description: 'Office notices and live instructions.', moduleKey: 'notices' },
+  { to: '/app/feedback', label: 'Open Feedback', description: 'Suggestions, issues, and improvement requests.', moduleKey: 'feedback' },
 ]
 
 function getActivityRows(profile) {
@@ -92,7 +91,7 @@ export default function HomePage() {
           return false
         }),
         {
-          to: '/users',
+          to: '/app/users',
           label: 'Open User Management',
           description: 'Create, edit, disable, and reset local users.',
         },
@@ -288,8 +287,6 @@ export default function HomePage() {
           </div>
         </article>
       </section>
-
-      <ContentPageAd placement="dashboard" className="dashboard-ad-slot" />
 
       <section className="content-card">
         <p className="muted-copy">

@@ -41,7 +41,7 @@ const defaultGroupState = Object.fromEntries(
 
 function getWorkspaceRouteKey(pathname, offlineLauncherHome) {
   const raw = pathname || '/'
-  if (raw === '/' || raw === '') {
+  if (raw === '/app' || raw === '/app/' || raw === '/' || raw === '') {
     return offlineLauncherHome ? 'home-menu' : 'dashboard'
   }
   const first = raw.replace(/^\/+/, '').split('/')[0] || 'workspace'
@@ -817,14 +817,14 @@ export default function AppShell() {
                       className={({ isActive }) =>
                         [
                           'nav-link workspace-nav-link',
-                          isActive || (location.pathname === '/' && item.to === '/dashboard')
+                          isActive || (location.pathname === '/app' && item.to === '/app')
                             ? 'nav-link-active workspace-nav-link-active'
                             : '',
                         ]
                           .filter(Boolean)
                           .join(' ')
                       }
-                      end={item.to === '/dashboard'}
+                      end={item.to === '/app'}
                     >
                       <span className="workspace-nav-link-icon">
                         <AppIcon name={item.icon} size={18} />

@@ -1,8 +1,12 @@
 import { Link } from 'react-router-dom'
+import PublicSiteLayout from '../components/PublicSiteLayout'
 
 export default function DeleteAccountInfoPage() {
   return (
-    <PublicInfoShell>
+    <PublicSiteLayout
+      title="Delete your QT33 account"
+      description="How to permanently delete your connected web or mobile account and what data is removed."
+    >
       <section className="content-card">
         <p className="eyebrow">QT33 DLR</p>
         <h1>Delete your QT33 DLR account</h1>
@@ -29,7 +33,7 @@ export default function DeleteAccountInfoPage() {
         </ol>
         <p>
           Logged-in users:{' '}
-          <Link to="/session">Go to Session / Delete My Account</Link>
+          <Link to="/app/session">Go to Session / Delete My Account</Link>
         </p>
       </section>
 
@@ -71,14 +75,6 @@ export default function DeleteAccountInfoPage() {
           <Link to="/login">Return to login</Link>
         </p>
       </section>
-    </PublicInfoShell>
-  )
-}
-
-function PublicInfoShell({ children }) {
-  return (
-    <div className="public-page-shell page-stack">
-      <div className="public-page-inner">{children}</div>
-    </div>
+    </PublicSiteLayout>
   )
 }

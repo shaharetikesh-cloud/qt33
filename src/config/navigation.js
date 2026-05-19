@@ -1,22 +1,22 @@
 import { isOfflineLocalSingleUserProfile } from '../lib/runtimeConfig'
 
 const offlineAllowedRoutes = new Set([
-  '/',
-  '/dashboard',
-  '/substations',
-  '/daily-log',
-  '/maintenance',
-  '/history-register',
-  '/feeder-history-account',
-  '/asset-history-account',
-  '/battery',
-  '/faults',
-  '/charge-handover',
-  '/employees',
-  '/report-center',
-  '/month-end-pack',
-  '/masters',
-  '/session',
+  '/app',
+  '/app/dashboard',
+  '/app/substations',
+  '/app/daily-log',
+  '/app/maintenance',
+  '/app/history-register',
+  '/app/feeder-history-account',
+  '/app/asset-history-account',
+  '/app/battery',
+  '/app/faults',
+  '/app/charge-handover',
+  '/app/employees',
+  '/app/report-center',
+  '/app/month-end-pack',
+  '/app/masters',
+  '/app/session',
 ])
 
 export function canAccessNavigationItem(item, access) {
@@ -59,7 +59,7 @@ export const navigationGroups = [
     label: 'Dashboard',
     items: [
       {
-        to: '/dashboard',
+        to: '/app',
         label: 'Dashboard',
         icon: 'overview',
         section: 'Dashboard',
@@ -74,7 +74,7 @@ export const navigationGroups = [
     label: 'Operations',
     items: [
       {
-        to: '/daily-log',
+        to: '/app/daily-log',
         label: 'Daily Log',
         icon: 'dailyLog',
         section: 'Operations',
@@ -85,7 +85,7 @@ export const navigationGroups = [
         keywords: ['daily log', 'dlr', 'entry', 'hourly'],
       },
       {
-        to: '/battery',
+        to: '/app/battery',
         label: 'Battery',
         icon: 'battery',
         section: 'Operations',
@@ -96,7 +96,7 @@ export const navigationGroups = [
         keywords: ['battery', 'maintenance', 'cells'],
       },
       {
-        to: '/faults',
+        to: '/app/faults',
         label: 'Faults',
         icon: 'faults',
         section: 'Operations',
@@ -107,7 +107,7 @@ export const navigationGroups = [
         keywords: ['fault', 'faults', 'register', 'trip'],
       },
       {
-        to: '/maintenance',
+        to: '/app/maintenance',
         label: 'Maintenance',
         icon: 'maintenance',
         section: 'Operations',
@@ -118,7 +118,7 @@ export const navigationGroups = [
         keywords: ['maintenance', 'work log'],
       },
       {
-        to: '/charge-handover',
+        to: '/app/charge-handover',
         label: 'Charge Handover',
         icon: 'handover',
         section: 'Operations',
@@ -129,7 +129,7 @@ export const navigationGroups = [
         keywords: ['charge handover', 'handover'],
       },
       {
-        to: '/history-register',
+        to: '/app/history-register',
         label: 'History Register',
         icon: 'history',
         section: 'Operations',
@@ -139,7 +139,7 @@ export const navigationGroups = [
         keywords: ['history', 'register', 'timeline'],
       },
       {
-        to: '/feeder-history-account',
+        to: '/app/feeder-history-account',
         label: 'Feeder Account',
         icon: 'history',
         section: 'Operations',
@@ -149,7 +149,7 @@ export const navigationGroups = [
         keywords: ['feeder account', 'maintenance history', 'feeder maintenance'],
       },
       {
-        to: '/asset-history-account',
+        to: '/app/asset-history-account',
         label: 'Asset Account',
         icon: 'history',
         section: 'Operations',
@@ -165,7 +165,7 @@ export const navigationGroups = [
     label: 'Reports',
     items: [
       {
-        to: '/report-center',
+        to: '/app/report-center',
         label: 'Report Center',
         icon: 'reports',
         section: 'Reports',
@@ -175,7 +175,7 @@ export const navigationGroups = [
         keywords: ['report center', 'monthly report', 'preview'],
       },
       {
-        to: '/month-end-pack',
+        to: '/app/month-end-pack',
         label: 'Month-End Pack',
         icon: 'pack',
         section: 'Reports',
@@ -191,7 +191,7 @@ export const navigationGroups = [
     label: 'Communication',
     items: [
       {
-        to: '/notices',
+        to: '/app/notices',
         label: 'Notice Board',
         icon: 'notice',
         section: 'Communication',
@@ -201,7 +201,7 @@ export const navigationGroups = [
         keywords: ['notice', 'board', 'announcements'],
       },
       {
-        to: '/feedback',
+        to: '/app/feedback',
         label: 'Feedback',
         icon: 'feedback',
         section: 'Communication',
@@ -217,7 +217,7 @@ export const navigationGroups = [
     label: 'Administration',
     items: [
       {
-        to: '/substations',
+        to: '/app/substations',
         label: 'Substations',
         icon: 'substation',
         section: 'Administration',
@@ -226,7 +226,7 @@ export const navigationGroups = [
         keywords: ['substations', 'stations'],
       },
       {
-        to: '/employees',
+        to: '/app/employees',
         label: 'Employees',
         icon: 'employees',
         section: 'Administration',
@@ -236,7 +236,7 @@ export const navigationGroups = [
         keywords: ['employees', 'staff'],
       },
       {
-        to: '/masters',
+        to: '/app/masters',
         label: 'Masters',
         icon: 'masters',
         section: 'Administration',
@@ -246,7 +246,7 @@ export const navigationGroups = [
         keywords: ['masters', 'settings', 'feeders'],
       },
       {
-        to: '/users',
+        to: '/app/users',
         label: 'Users',
         icon: 'users',
         section: 'Administration',
@@ -256,7 +256,7 @@ export const navigationGroups = [
         keywords: ['users', 'accounts'],
       },
       {
-        to: '/audit',
+        to: '/app/audit',
         label: 'Audit Trail',
         icon: 'audit',
         section: 'Administration',
@@ -266,7 +266,7 @@ export const navigationGroups = [
         keywords: ['audit', 'trail', 'logs'],
       },
       {
-        to: '/sync-monitor',
+        to: '/app/sync-monitor',
         label: 'Sync Monitor',
         icon: 'audit',
         section: 'Administration',
@@ -276,7 +276,7 @@ export const navigationGroups = [
         keywords: ['sync monitor', 'pending sync', 'failed sync', 'realtime'],
       },
       {
-        to: '/session',
+        to: '/app/session',
         label: 'Session',
         icon: 'session',
         section: 'Administration',
@@ -290,7 +290,7 @@ export const navigationGroups = [
 
 export const hiddenRouteItems = [
   {
-    to: '/architecture',
+    to: '/app/architecture',
     label: 'Architecture',
     icon: 'architecture',
     section: 'Administration',
@@ -320,9 +320,9 @@ export function findNavigationItem(pathname, options = {}) {
   const { offlineRootHomeMenu = false } = options
   const normalized = pathname === '' ? '/' : pathname
 
-  if (offlineRootHomeMenu && normalized === '/') {
+  if (offlineRootHomeMenu && (normalized === '/app' || normalized === '/')) {
     return {
-      to: '/',
+      to: '/app',
       label: 'Home',
       icon: 'overview',
       section: 'Home',
@@ -343,8 +343,8 @@ export function findNavigationItem(pathname, options = {}) {
     return prefix
   }
 
-  if (normalized === '/') {
-    const dashboardHome = allNavigationItems.find((item) => item.to === '/dashboard')
+  if (normalized === '/app' || normalized === '/') {
+    const dashboardHome = allNavigationItems.find((item) => item.to === '/app')
     return dashboardHome || allNavigationItems[0]
   }
 

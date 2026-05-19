@@ -1,0 +1,55 @@
+import { useMemo } from 'react'
+import { Link } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
+import { getVisibleNavigationGroups } from '../config/navigation'
+import AppIcon from '../components/ui/AppIcon'
+import { startRouteLoading } from '../lib/pageLoading'
+
+const labelOverrides = {
+  '/session': 'Settings',
+  '/asset-history-account': 'Assets',
+}
+
+export default function OfflineHomeMenuPage() {
+  const { canViewModule, canManageUsers, isMainAdmin } = useAuth()
+
+  const flatItems = useMemo(() => {
+    const groups = getVisibleNavigationGroups({
+      canViewModule,
+      canManageUsers,
+      isMainAdmin,
+    })
+    const rows = []
+    for (const group of groups) {
+      for (const item of group.items) {
+        rows.push({
+          ...item,
+          cardLabel: labelOverrides[item.to] || item.pageTitle || item.label,
+          groupLabel: group.label,
+        })
+      }
+    }
+    return rows
+  }, [canManageUsers, canViewModule, isMainAdmin])
+
+  return (
+    <div className="offline-home-page page-stack">
+      <nav className="offline-home-grid" aria-label="App modules">
+        {flatItems.map((item) => (
+          <Link
+            key={item.to}
+            to={item.to}
+            className="offline-home-card"
+            onClick={() => startRouteLoading()}
+          >
+            <span className="offline-home-card-icon" aria-hidden="true">
+              <AppIcon name={item.icon} size={36} />
+            </span>
+            <strong className="offline-home-card-title">{item.cardLabel}</strong>
+            <span className="offline-home-card-meta">{item.groupLabel}</span>
+          </Link>
+        ))}
+      </nav>
+    </div>
+  )
+}
