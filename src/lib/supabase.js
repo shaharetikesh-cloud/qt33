@@ -52,6 +52,10 @@ export function getSupabaseAuthDiagnostics() {
   }
 }
 
+export function hasSupabaseAccessTokenProvider() {
+  return Boolean(accessTokenProvider)
+}
+
 export const supabaseConfigError =
   missingSupabaseEnv.length > 0
     ? buildMissingEnvError('supabase', 'Supabase')
@@ -81,6 +85,9 @@ export const supabase =
       },
     })
     : null
+
+/** True when the shared client uses the `accessToken` option (Firebase JWT); `auth.getSession()` must not be called. */
+export const supabaseUsesAccessTokenAuth = Boolean(supabase)
 
 if (import.meta.env.DEV) {
   if (supabaseConfigError) {

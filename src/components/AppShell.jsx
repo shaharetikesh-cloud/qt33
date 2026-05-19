@@ -167,10 +167,12 @@ export default function AppShell() {
   const brandSubtitle = 'Substation DLR & Reports'
   const syncHealthLabel =
     syncState.health === 'auth_error'
-      ? syncState.lastAuthStatusCode === 403
-        ? `Health: RLS ${syncState.lastAuthStatusCode}`
-        : syncState.lastAuthStatusCode === 401
-          ? `Health: Auth ${syncState.lastAuthStatusCode}`
+      ? syncState.lastAuthStatusCode === 403 ||
+          syncState.pauseReason === 'RLS_403' ||
+          syncState.pauseReason === 'AUTH_403'
+        ? `Health: RLS ${syncState.lastAuthStatusCode || 403}`
+        : syncState.lastAuthStatusCode === 401 || syncState.pauseReason === 'AUTH_401'
+          ? `Health: Auth ${syncState.lastAuthStatusCode || 401}`
           : syncState.pauseReason
             ? `Health: ${syncState.pauseReason}`
             : 'Health: Auth Error'

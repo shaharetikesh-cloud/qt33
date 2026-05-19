@@ -30,13 +30,18 @@ import {
   isLocalSqlMode,
   isOfflineLocalSingleUserProfile,
 } from '../lib/runtimeConfig'
-import { supabase, supabaseConfigError } from '../lib/supabase'
+import {
+  getSupabaseAccessToken,
+  setSupabaseAccessTokenProvider,
+  supabase,
+  supabaseConfigError,
+} from '../lib/supabase'
 import { firebaseAuth } from '../lib/firebase'
-import { setSupabaseAccessTokenProvider } from '../lib/supabase'
 import { onAuthStateChanged, onIdTokenChanged } from 'firebase/auth'
 import {
   handleSyncAuthEvent,
   isProfileSyncReady,
+  setSyncAuthProvider,
   stabilizeSyncForProfile,
   stopSyncEngine,
 } from '../lib/syncEngine'
@@ -103,7 +108,7 @@ export function AuthProvider({ children }) {
 
     if (isLocalSqlMode) {
       if (payload?.profile && isProfileSyncReady(payload.profile)) {
-        void stabilizeSyncForProfile(payload.profile)
+        void stabilizeSyncForProfile(payload.profile).catch(() => {})
       } else if (!payload?.profile) {
         stopSyncEngine()
       }
@@ -158,7 +163,7 @@ export function AuthProvider({ children }) {
     setProfile(profile)
     setProfileError(null)
     if (isLocalSqlMode && isProfileSyncReady(profile)) {
-      void stabilizeSyncForProfile(profile)
+      void stabilizeSyncForProfile(profile).catch(() => {})
     }
     return profile
   }, [])
@@ -188,7 +193,7 @@ export function AuthProvider({ children }) {
       })
       if (loadedProfile && isProfileSyncReady(loadedProfile)) {
         if (isLocalSqlMode) {
-          void stabilizeSyncForProfile(loadedProfile)
+          void stabilizeSyncForProfile(loadedProfile).catch(() => {})
         } else {
           handleSyncAuthEvent(event || 'SIGNED_IN', { profile: loadedProfile })
         }
@@ -221,6 +226,35 @@ export function AuthProvider({ children }) {
       const token = await firebaseAuth.currentUser.getIdToken(Boolean(forceRefresh))
       return String(token || '').trim() || null
     })
+  }, [])
+
+  useEffect(() => {
+    setSyncAuthProvider({
+      isAuthenticated: () => Boolean(firebaseAuth?.currentUser),
+      getAuthUserId: () =>
+        String(
+          firebaseAuth?.currentUser?.uid ||
+            profileRef.current?.auth_user_id ||
+            profileRef.current?.firebase_uid ||
+            '',
+        ).trim(),
+      getProfile: () => profileRef.current,
+      getTokenExpiresAt: async ({ forceRefresh = false } = {}) => {
+        const user = firebaseAuth?.currentUser
+        if (!user) {
+          return ''
+        }
+        try {
+          const tokenResult = await user.getIdTokenResult(Boolean(forceRefresh))
+          return tokenResult?.expirationTime || ''
+        } catch {
+          return ''
+        }
+      },
+      getAccessToken: ({ forceRefresh = false } = {}) =>
+        getSupabaseAccessToken({ forceRefresh }),
+    })
+    return () => setSyncAuthProvider(null)
   }, [])
 
   useEffect(() => {
@@ -383,7 +417,7 @@ export function AuthProvider({ children }) {
         applyAuthPayload(payload)
         setRecoveryMode(false)
         if (payload?.profile && isProfileSyncReady(payload.profile)) {
-          void stabilizeSyncForProfile(payload.profile)
+          void stabilizeSyncForProfile(payload.profile).catch(() => {})
         }
         return payload
       }
