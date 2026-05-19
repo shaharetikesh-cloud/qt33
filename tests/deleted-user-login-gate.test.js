@@ -115,7 +115,7 @@ test('localApi login resolve must not auto-insert profiles', () => {
   const localApi = read('src/lib/localApi.js')
   assert.equal(/ensureProfileForFirebaseUser/.test(localApi), false)
   assert.match(localApi, /async function resolveProfileForFirebaseLogin/)
-  assert.match(localApi, /assertLoginProfileResolved/)
+  assert.match(localApi, /assertLoginProfile/)
 
   const resolveBlock = localApi.slice(
     localApi.indexOf('async function resolveProfileForFirebaseLogin'),

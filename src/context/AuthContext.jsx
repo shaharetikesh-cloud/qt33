@@ -41,15 +41,9 @@ import {
   stashAccountDeletionSuccessMessage,
 } from '../lib/accountDeletion'
 import {
-  logAuthSessionReadyCheck,
-  waitForFirebaseCurrentUser,
-  waitForSupabaseAccessToken,
-} from '../lib/authSession'
-import {
   PROFILE_NOT_FOUND_LOGIN_MESSAGE,
-  PROFILE_RLS_BLOCKED_MESSAGE,
-  logConnectedProfileLookupV3,
-  resolveLoginProfile,
+  lookupLoginProfile,
+  logLoginStabilizeV1,
 } from '../lib/profileLookup'
 
 const AuthContext = createContext(null)
@@ -110,44 +104,24 @@ export function AuthProvider({ children }) {
       return null
     }
 
-    await waitForFirebaseCurrentUser(firebaseAuth, { expectedUid: userId })
     const authUser = firebaseAuth?.currentUser
-    if (!authUser) {
-      await logAuthSessionReadyCheck({
-        authEmail: options.email || '',
-        loginInput: options.username || options.email || '',
-        reason: 'firebase_current_user_missing',
-      })
-      setProfile(null)
-      setProfileError('Login session not ready. Please try again.')
-      return null
-    }
+    const uid = authUser?.uid || userId
+    const email = String(options.email || authUser?.email || '').trim().toLowerCase()
 
-    await waitForSupabaseAccessToken({ forceRefresh: true })
-    await logAuthSessionReadyCheck({
-      authEmail: options.email || authUser.email || '',
-      loginInput: options.username || options.email || '',
-    })
-
-    const { profile, debug, outcome } = await resolveLoginProfile(supabase, authUser, {
-      email: options.email || authUser.email || '',
+    const { profile, debug } = await lookupLoginProfile(supabase, {
+      uid,
+      email,
       username: options.username || '',
+      loginInput: options.username || options.email || email,
     })
 
-    logConnectedProfileLookupV3({
-      authUid: userId,
-      firebaseUid: authUser.uid,
-      authEmail: options.email || authUser.email || '',
-      loginInput: options.username || options.email || '',
-      attemptedFilters: [
-        'auth_user_id',
-        'firebase_uid',
-        options.email ? 'email' : null,
-        options.username ? 'username' : null,
-      ].filter(Boolean),
-      debug,
+    logLoginStabilizeV1({
+      uid,
+      email,
+      loginInput: options.username || options.email || email,
+      foundBy: debug?.found_by,
       profile,
-      outcome,
+      queryError: debug?.errors?.[0] || null,
     })
 
     if (profile && isDeletedProfile(profile)) {
@@ -158,11 +132,7 @@ export function AuthProvider({ children }) {
 
     if (!profile) {
       setProfile(null)
-      setProfileError(
-        outcome === 'rls_blocked' || outcome === 'session_missing'
-          ? PROFILE_RLS_BLOCKED_MESSAGE
-          : PROFILE_NOT_FOUND_LOGIN_MESSAGE,
-      )
+      setProfileError(PROFILE_NOT_FOUND_LOGIN_MESSAGE)
       return null
     }
 

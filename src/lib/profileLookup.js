@@ -1,21 +1,10 @@
-import { isConnectedAppProfile, APP_PROFILE } from './appProfile'
+import { APP_PROFILE } from './appProfile'
 import {
   ADMIN_DELETED_LOGIN_MESSAGE,
   PROFILE_NOT_FOUND_LOGIN_MESSAGE,
 } from './deletedUsers'
 
 export { PROFILE_NOT_FOUND_LOGIN_MESSAGE }
-import { getSupabaseAccessToken } from './supabase'
-import { fetchLoginProfileViaEdge, isEdgeProfileLookupAvailable } from './resolveLoginProfileEdge'
-
-export const PROFILE_RLS_BLOCKED_MESSAGE =
-  'Login successful but profile lookup is blocked by database policy/session. Please contact administrator.'
-
-export const PROFILE_INACTIVE_MESSAGE =
-  'Your account is inactive. Please contact administrator.'
-
-export const PROFILE_PENDING_APPROVAL_MESSAGE =
-  'Your account is pending admin approval.'
 
 function normalizeEmail(value = '') {
   return String(value || '').trim().toLowerCase()
@@ -25,49 +14,12 @@ function normalizeUsername(value = '') {
   return String(value || '').trim().toLowerCase()
 }
 
-function isMissingRelationError(error) {
-  const code = String(error?.code || '')
-  const message = String(error?.message || '').toLowerCase()
-  return (
-    code === '42P01' ||
-    code === 'PGRST205' ||
-    message.includes('does not exist') ||
-    message.includes('could not find the table')
-  )
-}
-
 function isBigintTypeMismatch(error) {
   const message = String(error?.message || '').toLowerCase()
   return (
     String(error?.code || '') === '22P02' &&
     message.includes('invalid input syntax for type bigint')
   )
-}
-
-function isRlsOrAuthError(error) {
-  const code = String(error?.code || '').toUpperCase()
-  const status = Number(error?.status || error?.statusCode || 0)
-  const message = String(error?.message || '').toLowerCase()
-  return (
-    status === 401 ||
-    status === 403 ||
-    code === '42501' ||
-    message.includes('permission denied') ||
-    message.includes('row-level security') ||
-    message.includes('jwt')
-  )
-}
-
-export function maskSupabaseProjectRef(url = import.meta.env.VITE_SUPABASE_URL) {
-  const raw = String(url || '').trim()
-  if (!raw) {
-    return '(missing)'
-  }
-  try {
-    return new URL(raw).hostname.split('.')[0] || '(unknown)'
-  } catch {
-    return '(invalid)'
-  }
 }
 
 function summarizeProfile(profile) {
@@ -98,271 +50,137 @@ function isPendingApprovalProfileRow(profile = {}) {
   return String(profile?.approval_status || '').trim().toLowerCase() === 'pending'
 }
 
-async function queryProfile(supabase, buildQuery, label) {
+export function logLoginStabilizeV1(payload = {}) {
+  if (typeof console === 'undefined') {
+    return
+  }
+
+  console.info('[LOGIN_STABILIZE_V1]', {
+    buildProfile: APP_PROFILE,
+    uid: payload.uid || '',
+    email: payload.email || '',
+    loginInput: payload.loginInput || '',
+    profileLookupAttempt: payload.profileLookupAttempt || '',
+    foundBy: payload.foundBy || null,
+    profile: summarizeProfile(payload.profile),
+    queryError: payload.queryError || null,
+  })
+}
+
+async function tryLookup(supabase, label, buildQuery) {
   try {
     const { data, error } = await buildQuery()
     if (error) {
-      return {
-        label,
-        profile: null,
-        error,
-        skipped: isBigintTypeMismatch(error),
+      if (isBigintTypeMismatch(error) && label === 'auth_user_id') {
+        return { label, profile: null, error: null, skipped: true }
       }
+      return { label, profile: null, error, skipped: false }
     }
-    return {
-      label,
-      profile: data || null,
-      error: null,
-      skipped: false,
-    }
+    return { label, profile: data || null, error: null, skipped: false }
   } catch (error) {
-    return {
-      label,
-      profile: null,
-      error,
-      skipped: false,
-    }
+    return { label, profile: null, error, skipped: false }
   }
-}
-
-export function classifyProfileLookup(debug = {}, { hasAccessToken = false } = {}) {
-  const errors = debug.errors || []
-  const hasRlsError = errors.some((item) => isRlsOrAuthError(item))
-  const hasQueryError = errors.some((item) => !isMissingRelationError(item) && !isBigintTypeMismatch(item))
-
-  if (hasRlsError) {
-    return 'rls_blocked'
-  }
-  if (hasQueryError && !hasAccessToken) {
-    return 'session_missing'
-  }
-  if (hasQueryError) {
-    return 'query_error'
-  }
-  if (debug.not_found !== false) {
-    if (hasAccessToken && errors.length === 0) {
-      return 'profile_not_found'
-    }
-    if (!hasAccessToken) {
-      return 'session_missing'
-    }
-    return 'profile_not_found'
-  }
-  return 'found'
 }
 
 /**
- * Client-side lookup order:
- * 1) auth_user_id 2) firebase_uid 3) email 4) username
+ * Client profile lookup (anon / Firebase token). Order:
+ * 1) firebase_uid 2) auth_user_id 3) email 4) username
  */
-export async function lookupProfileForAuthenticatedUser(
+export async function lookupLoginProfile(
   supabase,
-  { uid = '', email = '', username = '' } = {},
+  { uid = '', email = '', username = '', loginInput = '' } = {},
 ) {
   const authUid = String(uid || '').trim()
   const normalizedEmail = normalizeEmail(email)
   const normalizedUsername = normalizeUsername(username)
 
-  const attempts = []
+  const debug = {
+    found_by: null,
+    errors: [],
+    attempts: [],
+  }
+
+  const steps = []
 
   if (authUid) {
-    attempts.push(
-      queryProfile(supabase, () =>
-        supabase.from('profiles').select('*').eq('auth_user_id', authUid).maybeSingle(),
-      'auth_user_id'),
-    )
-    attempts.push(
-      queryProfile(supabase, () =>
-        supabase.from('profiles').select('*').eq('firebase_uid', authUid).maybeSingle(),
-      'firebase_uid'),
-    )
+    steps.push([
+      'firebase_uid',
+      () => supabase.from('profiles').select('*').eq('firebase_uid', authUid).maybeSingle(),
+    ])
+    steps.push([
+      'auth_user_id',
+      () => supabase.from('profiles').select('*').eq('auth_user_id', authUid).maybeSingle(),
+    ])
   }
 
   if (normalizedEmail) {
-    attempts.push(
-      queryProfile(supabase, () =>
-        supabase.from('profiles').select('*').ilike('email', normalizedEmail).maybeSingle(),
-      'email'),
-    )
+    steps.push([
+      'email',
+      () => supabase.from('profiles').select('*').ilike('email', normalizedEmail).maybeSingle(),
+    ])
   }
 
   if (normalizedUsername) {
-    attempts.push(
-      queryProfile(supabase, () =>
-        supabase
-          .from('profiles')
-          .select('*')
-          .ilike('username', normalizedUsername)
-          .maybeSingle(),
-      'username'),
-    )
+    steps.push([
+      'username',
+      () =>
+        supabase.from('profiles').select('*').ilike('username', normalizedUsername).maybeSingle(),
+    ])
   }
 
-  const debug = {
-    found_by_auth_user_id: false,
-    found_by_firebase_uid: false,
-    found_by_email: false,
-    found_by_username: false,
-    not_found: true,
-    errors: [],
-    skipped: [],
-    via: 'client',
-  }
+  for (const [label, buildQuery] of steps) {
+    debug.attempts.push(label)
+    logLoginStabilizeV1({
+      uid: authUid,
+      email: normalizedEmail,
+      loginInput: loginInput || normalizedUsername || normalizedEmail,
+      profileLookupAttempt: label,
+    })
 
-  for (const attempt of attempts) {
-    if (attempt.error && !attempt.skipped) {
+    const result = await tryLookup(supabase, label, buildQuery)
+    if (result.error) {
       debug.errors.push({
-        via: attempt.label,
-        code: String(attempt.error?.code || ''),
-        message: String(attempt.error?.message || ''),
-        status: Number(attempt.error?.status || attempt.error?.statusCode || 0),
+        via: label,
+        code: String(result.error?.code || ''),
+        message: String(result.error?.message || ''),
       })
-      if (isMissingRelationError(attempt.error)) {
-        continue
-      }
-    }
-    if (attempt.skipped) {
-      debug.skipped.push(attempt.label)
       continue
     }
-    if (!attempt.profile) {
+    if (result.skipped) {
+      continue
+    }
+    if (!result.profile) {
       continue
     }
 
-    if (attempt.label === 'auth_user_id') {
-      debug.found_by_auth_user_id = true
-    }
-    if (attempt.label === 'firebase_uid') {
-      debug.found_by_firebase_uid = true
-    }
-    if (attempt.label === 'email') {
-      debug.found_by_email = true
-    }
-    if (attempt.label === 'username') {
-      debug.found_by_username = true
-    }
-    debug.not_found = false
-    return { profile: attempt.profile, debug }
+    debug.found_by = label
+    logLoginStabilizeV1({
+      uid: authUid,
+      email: normalizedEmail,
+      loginInput: loginInput || normalizedUsername || normalizedEmail,
+      profileLookupAttempt: label,
+      foundBy: label,
+      profile: result.profile,
+    })
+    return { profile: result.profile, debug }
   }
+
+  logLoginStabilizeV1({
+    uid: authUid,
+    email: normalizedEmail,
+    loginInput: loginInput || normalizedUsername || normalizedEmail,
+    profileLookupAttempt: 'not_found',
+    queryError: debug.errors[0] || null,
+  })
 
   return { profile: null, debug }
 }
 
-export async function resolveLoginProfile(supabase, firebaseUser, options = {}) {
-  const uid = String(firebaseUser?.uid || '').trim()
-  const email = normalizeEmail(options.email || firebaseUser?.email || '')
-  const username = normalizeUsername(options.username || '')
-  const idToken = String(options.idToken || '').trim()
-
-  await getSupabaseAccessToken({ forceRefresh: Boolean(idToken) })
-
-  const clientResult = await lookupProfileForAuthenticatedUser(supabase, {
-    uid,
-    email,
-    username,
-  })
-
-  let profile = clientResult.profile
-  let debug = clientResult.debug
-  let accessToken = idToken || (await getSupabaseAccessToken())
-
-  if (!profile && isEdgeProfileLookupAvailable()) {
-    const shouldTryEdge =
-      classifyProfileLookup(debug, { hasAccessToken: Boolean(accessToken) }) !== 'query_error' ||
-      debug.errors.length === 0
-
-    if (shouldTryEdge) {
-      try {
-        const edgeResult = await fetchLoginProfileViaEdge(firebaseUser, {
-          username,
-          idToken: accessToken,
-        })
-        if (edgeResult.profile) {
-          profile = edgeResult.profile
-          debug = {
-            ...debug,
-            via: 'edge',
-            edge_found_by: edgeResult.foundBy || null,
-            not_found: false,
-          }
-          if (edgeResult.foundBy === 'auth_user_id') {
-            debug.found_by_auth_user_id = true
-          }
-          if (edgeResult.foundBy === 'firebase_uid') {
-            debug.found_by_firebase_uid = true
-          }
-          if (edgeResult.foundBy === 'email') {
-            debug.found_by_email = true
-          }
-          if (edgeResult.foundBy === 'username') {
-            debug.found_by_username = true
-          }
-        }
-      } catch (edgeError) {
-        debug.errors.push({
-          via: 'edge',
-          code: String(edgeError?.status || ''),
-          message: String(edgeError?.message || edgeError),
-        })
-      }
-    }
-  }
-
-  const outcome = profile
-    ? 'found'
-    : classifyProfileLookup(debug, { hasAccessToken: Boolean(accessToken) })
-
-  return { profile, debug, outcome }
-}
-
-export function logConnectedProfileLookupV3(payload = {}) {
-  if (typeof console === 'undefined') {
-    return
-  }
-
-  const tag = isConnectedAppProfile ? 'CONNECTED_PROFILE_LOOKUP_V3' : 'PROFILE_LOOKUP_V3'
-
-  console.info(`[${tag}]`, {
-    buildProfile: APP_PROFILE,
-    viteMode: import.meta.env.MODE,
-    supabaseProjectRef: maskSupabaseProjectRef(),
-    authUid: payload.authUid || '',
-    firebaseUid: payload.firebaseUid || payload.authUid || '',
-    authEmail: payload.authEmail || '',
-    loginInput: payload.loginInput || '',
-    attemptedFilters: payload.attemptedFilters || [],
-    outcome: payload.outcome || '',
-    found_by_auth_user_id: Boolean(payload.debug?.found_by_auth_user_id),
-    found_by_firebase_uid: Boolean(payload.debug?.found_by_firebase_uid),
-    found_by_email: Boolean(payload.debug?.found_by_email),
-    found_by_username: Boolean(payload.debug?.found_by_username),
-    edge_found_by: payload.debug?.edge_found_by || null,
-    lookupVia: payload.debug?.via || 'client',
-    not_found: Boolean(payload.debug?.not_found),
-    profile: summarizeProfile(payload.profile),
-    lookupErrors: payload.debug?.errors || [],
-    skippedLookups: payload.debug?.skipped || [],
-  })
-}
-
-export function assertLoginProfileResolved(profile, debug = {}, outcome = '') {
-  const resolvedOutcome =
-    outcome || (profile ? 'found' : classifyProfileLookup(debug, { hasAccessToken: true }))
-
-  logConnectedProfileLookupV3({
-    debug,
-    profile,
-    outcome: resolvedOutcome,
-  })
-
+export function assertLoginProfile(profile, debug = {}) {
   if (!profile) {
-    if (resolvedOutcome === 'rls_blocked' || resolvedOutcome === 'session_missing') {
-      throw new Error(PROFILE_RLS_BLOCKED_MESSAGE)
-    }
-    if (resolvedOutcome === 'query_error') {
-      throw new Error(
-        debug.errors?.[0]?.message || 'Profile lookup failed. Please try again.',
-      )
+    const firstError = debug.errors?.[0]
+    if (firstError?.message) {
+      throw new Error(firstError.message)
     }
     throw new Error(PROFILE_NOT_FOUND_LOGIN_MESSAGE)
   }
@@ -372,12 +190,47 @@ export function assertLoginProfileResolved(profile, debug = {}, outcome = '') {
   }
 
   if (isInactiveProfileRow(profile)) {
-    throw new Error(PROFILE_INACTIVE_MESSAGE)
+    throw new Error('Your account is inactive. Please contact administrator.')
   }
 
   if (isPendingApprovalProfileRow(profile)) {
-    throw new Error(PROFILE_PENDING_APPROVAL_MESSAGE)
+    throw new Error('Your account is pending admin approval.')
   }
 
   return profile
+}
+
+/** @deprecated use lookupLoginProfile */
+export async function lookupProfileForAuthenticatedUser(supabase, criteria = {}) {
+  return lookupLoginProfile(supabase, {
+    uid: criteria.uid,
+    email: criteria.email,
+    username: criteria.username,
+    loginInput: criteria.username || criteria.email,
+  })
+}
+
+/** @deprecated use lookupLoginProfile */
+export async function resolveLoginProfile(supabase, firebaseUser, options = {}) {
+  return lookupLoginProfile(supabase, {
+    uid: firebaseUser?.uid,
+    email: options.email || firebaseUser?.email,
+    username: options.username,
+    loginInput: options.username || options.email || firebaseUser?.email,
+  })
+}
+
+export function assertLoginProfileResolved(profile, debug = {}) {
+  return assertLoginProfile(profile, debug)
+}
+
+export function logConnectedProfileLookupV3(payload = {}) {
+  logLoginStabilizeV1({
+    uid: payload.authUid || payload.firebaseUid,
+    email: payload.authEmail,
+    loginInput: payload.loginInput,
+    foundBy: payload.debug?.found_by,
+    profile: payload.profile,
+    queryError: payload.debug?.errors?.[0] || null,
+  })
 }
