@@ -41,8 +41,15 @@ import {
   stashAccountDeletionSuccessMessage,
 } from '../lib/accountDeletion'
 import {
+  logAuthSessionReadyCheck,
+  waitForFirebaseCurrentUser,
+  waitForSupabaseAccessToken,
+} from '../lib/authSession'
+import {
+  PROFILE_NOT_FOUND_LOGIN_MESSAGE,
+  PROFILE_RLS_BLOCKED_MESSAGE,
   logConnectedProfileLookupV3,
-  lookupProfileForAuthenticatedUser,
+  resolveLoginProfile,
 } from '../lib/profileLookup'
 
 const AuthContext = createContext(null)
@@ -103,16 +110,34 @@ export function AuthProvider({ children }) {
       return null
     }
 
-    const { profile, debug } = await lookupProfileForAuthenticatedUser(supabase, {
-      uid: userId,
-      email: options.email || '',
+    await waitForFirebaseCurrentUser(firebaseAuth, { expectedUid: userId })
+    const authUser = firebaseAuth?.currentUser
+    if (!authUser) {
+      await logAuthSessionReadyCheck({
+        authEmail: options.email || '',
+        loginInput: options.username || options.email || '',
+        reason: 'firebase_current_user_missing',
+      })
+      setProfile(null)
+      setProfileError('Login session not ready. Please try again.')
+      return null
+    }
+
+    await waitForSupabaseAccessToken({ forceRefresh: true })
+    await logAuthSessionReadyCheck({
+      authEmail: options.email || authUser.email || '',
+      loginInput: options.username || options.email || '',
+    })
+
+    const { profile, debug, outcome } = await resolveLoginProfile(supabase, authUser, {
+      email: options.email || authUser.email || '',
       username: options.username || '',
     })
 
     logConnectedProfileLookupV3({
       authUid: userId,
-      firebaseUid: userId,
-      authEmail: options.email || '',
+      firebaseUid: authUser.uid,
+      authEmail: options.email || authUser.email || '',
       loginInput: options.username || options.email || '',
       attemptedFilters: [
         'auth_user_id',
@@ -122,14 +147,8 @@ export function AuthProvider({ children }) {
       ].filter(Boolean),
       debug,
       profile,
+      outcome,
     })
-
-    if (debug.errors?.length && !profile) {
-      const firstError = debug.errors[0]
-      setProfile(null)
-      setProfileError(firstError?.message || 'Profile load failed.')
-      return null
-    }
 
     if (profile && isDeletedProfile(profile)) {
       setProfile(null)
@@ -137,13 +156,18 @@ export function AuthProvider({ children }) {
       return null
     }
 
-    setProfile(profile ?? null)
-    setProfileError(
-      profile
-        ? null
-        : 'Login successful but profile was not found in connected database. Please contact administrator.',
-    )
+    if (!profile) {
+      setProfile(null)
+      setProfileError(
+        outcome === 'rls_blocked' || outcome === 'session_missing'
+          ? PROFILE_RLS_BLOCKED_MESSAGE
+          : PROFILE_NOT_FOUND_LOGIN_MESSAGE,
+      )
+      return null
+    }
 
+    setProfile(profile)
+    setProfileError(null)
     return profile
   }, [])
 

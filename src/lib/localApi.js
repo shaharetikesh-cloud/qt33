@@ -22,10 +22,16 @@ import {
   ADMIN_DELETED_LOGIN_MESSAGE,
 } from './deletedUsers'
 import {
+  ensureFirebaseIdToken,
+  logAuthSessionReadyCheck,
+  waitForFirebaseCurrentUser,
+  waitForSupabaseAccessToken,
+} from './authSession'
+import {
   assertLoginProfileResolved,
-  logConnectedProfileLookupV3,
-  lookupProfileForAuthenticatedUser,
+  resolveLoginProfile,
 } from './profileLookup'
+import { resolveEmailForUsername } from './resolveLoginProfileEdge'
 import { firebaseAuth } from './firebase'
 import { firebaseApp } from './firebase'
 import { isOfflineLocalSingleUserProfile } from './runtimeConfig'
@@ -67,13 +73,12 @@ const MASTER_COLLECTION_KEYS = ['divisions', 'feeders', 'batterySets', 'transfor
 const recentWriteFingerprintByScope = new Map()
 const DUPLICATE_WRITE_WINDOW_MS = 1500
 
-async function getAuthToken({ forceRefresh = false } = {}) {
-  const user = firebaseAuth?.currentUser
-  if (!user) {
+async function getAuthToken({ forceRefresh = false, user = null } = {}) {
+  const authUser = user || firebaseAuth?.currentUser
+  if (!authUser) {
     return null
   }
-  const token = await user.getIdToken(Boolean(forceRefresh))
-  return String(token || '').trim() || null
+  return ensureFirebaseIdToken(authUser, { forceRefresh })
 }
 
 function isAdminFunctionsEnabled() {
@@ -219,29 +224,18 @@ async function resolveProfileForFirebaseLogin(user, options = {}) {
     username,
   })
 
-  const { profile, debug } = await lookupProfileForAuthenticatedUser(supabase, {
-    uid: user.uid,
-    email,
-    username,
+  await waitForSupabaseAccessToken({
+    forceRefresh: Boolean(options.idToken),
   })
 
-  logConnectedProfileLookupV3({
-    authUid: user.uid,
-    firebaseUid: user.uid,
-    authEmail: email,
-    loginInput: username || email,
-    attemptedFilters: [
-      user.uid ? 'auth_user_id' : null,
-      user.uid ? 'firebase_uid' : null,
-      email ? 'email' : null,
-      username ? 'username' : null,
-    ].filter(Boolean),
-    debug,
-    profile,
+  const { profile, debug, outcome } = await resolveLoginProfile(supabase, user, {
+    email,
+    username,
+    idToken: options.idToken || '',
   })
 
   try {
-    return assertLoginProfileResolved(profile, debug)
+    return assertLoginProfileResolved(profile, debug, outcome)
   } catch (error) {
     await signOutFirebaseSession()
     throw error
@@ -261,15 +255,20 @@ async function applySubstationAdminSessionRepair(profile) {
 }
 
 export async function fetchLocalSession() {
-  if (!firebaseAuth?.currentUser || !supabase) {
+  if (!firebaseAuth || !supabase) {
     return { session: null, profile: null }
   }
   try {
-    const token = await getAuthToken()
-    let profile = await resolveProfileForFirebaseLogin(firebaseAuth.currentUser)
+    const user = await waitForFirebaseCurrentUser(firebaseAuth)
+    if (!user) {
+      return { session: null, profile: null }
+    }
+    const token = await getAuthToken({ user })
+    await waitForSupabaseAccessToken()
+    let profile = await resolveProfileForFirebaseLogin(user, { idToken: token || '' })
     profile = await applySubstationAdminSessionRepair(profile)
     return {
-      session: { token, user: firebaseAuth.currentUser },
+      session: { token, user },
       profile: profile || null,
     }
   } catch {
@@ -292,21 +291,26 @@ export async function localSignIn(credentials) {
   let loginUsername = ''
   if (!identifier.includes('@')) {
     loginUsername = identifier.toLowerCase()
-    const { data: matchedProfile, error: lookupError } = await supabase
-      .from('profiles')
-      .select('email')
-      .ilike('username', identifier)
-      .maybeSingle()
+    const edgeEmail = await resolveEmailForUsername(loginUsername)
+    if (edgeEmail) {
+      email = edgeEmail
+    } else {
+      const { data: matchedProfile, error: lookupError } = await supabase
+        .from('profiles')
+        .select('email')
+        .ilike('username', identifier)
+        .maybeSingle()
 
-    if (lookupError) {
-      throw lookupError
+      if (lookupError && !edgeEmail) {
+        throw lookupError
+      }
+
+      if (!matchedProfile?.email) {
+        throw new Error('Ha username register zala nahi kiwa email map nahi.')
+      }
+
+      email = matchedProfile.email
     }
-
-    if (!matchedProfile?.email) {
-      throw new Error('Ha username register zala nahi kiwa email map nahi.')
-    }
-
-    email = matchedProfile.email
   }
 
   await enforceLoginDeletedUserGate(supabase, {
@@ -320,14 +324,26 @@ export async function localSignIn(credentials) {
     await signOut(firebaseAuth)
     throw new Error('Email verify kara. Login purvi verification required aahe.')
   }
-  const token = await getAuthToken({ forceRefresh: true })
+
+  await waitForFirebaseCurrentUser(firebaseAuth, { expectedUid: result.user.uid })
+  const token = await ensureFirebaseIdToken(result.user, { forceRefresh: true })
+  await waitForSupabaseAccessToken({ forceRefresh: true })
+
+  await logAuthSessionReadyCheck({
+    authEmail: result.user.email || email,
+    loginInput: loginUsername || email,
+    reason: token ? '' : 'firebase_id_token_missing',
+  })
+
   if (!token) {
     await signOut(firebaseAuth)
     throw new Error('Login session not ready. Please try again.')
   }
+
   let profile = await resolveProfileForFirebaseLogin(result.user, {
     emailVerified: true,
     username: loginUsername,
+    idToken: token,
   })
   profile = await applySubstationAdminSessionRepair(profile)
   if (profile?.id) {
