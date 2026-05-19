@@ -95,7 +95,9 @@ Deno.serve(async (request) => {
     const admin = getAdminClient()
     const { data: targetUser, error: targetError } = await admin
       .from('profiles')
-      .select('id, role, substation_id, firebase_uid, auth_user_id, email, username')
+      .select(
+        'id, role, substation_id, firebase_uid, auth_user_id, created_by_profile_id, parent_admin_id, deleted_by, email, username',
+      )
       .eq('id', userId)
       .maybeSingle()
 

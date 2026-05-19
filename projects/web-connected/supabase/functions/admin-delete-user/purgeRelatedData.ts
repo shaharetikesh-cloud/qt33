@@ -73,6 +73,41 @@ function isParentAdminUuidError(error: { message?: string } | null | undefined) 
 const PARENT_ADMIN_SKIP_WARNING =
   'Skipped parent_admin_id cleanup because target profile id is bigint and parent_admin_id is uuid'
 
+const SUBSTATION_OWNER_SKIP_WARNING =
+  'Skipped substation owner cleanup because no valid creator filters were available'
+
+function substationOwnerUuidCandidates(target: {
+  created_by_profile_id?: string | null
+  parent_admin_id?: string | null
+  deleted_by?: string | null
+  auth_user_id?: string | null
+  firebase_uid?: string | null
+}) {
+  return [
+    ...new Set(
+      [
+        target.created_by_profile_id,
+        target.parent_admin_id,
+        target.deleted_by,
+        target.auth_user_id,
+        target.firebase_uid,
+      ]
+        .map((value) => String(value || '').trim())
+        .filter(isUuid),
+    ),
+  ]
+}
+
+function isSubstationProfileUuidError(error: { message?: string } | null | undefined) {
+  const message = String(error?.message || '').toLowerCase()
+  return (
+    message.includes('invalid input syntax for type uuid') ||
+    message.includes('created_by_profile_id') ||
+    message.includes('owner_profile_id') ||
+    message.includes('uuid')
+  )
+}
+
 type DeleteResult = { count: number; warning?: string }
 
 async function deleteWhereIn(
@@ -257,6 +292,9 @@ async function deleteOrphanSubstationsForCreator(
     role?: string | null
     firebase_uid?: string | null
     auth_user_id?: string | null
+    created_by_profile_id?: string | null
+    parent_admin_id?: string | null
+    deleted_by?: string | null
   },
   counts: PurgeCounts,
   warnings: string[],
@@ -268,51 +306,74 @@ async function deleteOrphanSubstationsForCreator(
 
   const uid = String(target.firebase_uid || target.auth_user_id || '').trim()
   const profileId = String(target.id || '').trim()
-  if (!uid && !profileId) {
-    return 0
-  }
 
-  const filters = []
+  const filters: string[] = []
   if (uid) {
     filters.push(`created_by_auth_user_id.eq.${uid}`)
   }
-  if (profileId) {
-    filters.push(`created_by_profile_id.eq.${profileId}`)
-    filters.push(`owner_profile_id.eq.${profileId}`)
+  for (const uuid of substationOwnerUuidCandidates(target)) {
+    filters.push(`created_by_profile_id.eq.${uuid}`)
+    filters.push(`owner_profile_id.eq.${uuid}`)
   }
 
-  const { data: ownedSubstations, error } = await admin
-    .from('substations')
-    .select('id')
-    .or(filters.join(','))
+  if (!filters.length) {
+    if (!warnings.includes(SUBSTATION_OWNER_SKIP_WARNING)) {
+      warnings.push(SUBSTATION_OWNER_SKIP_WARNING)
+    }
+    return 0
+  }
 
-  if (error) {
-    if (isMissingTableError(error)) {
+  try {
+    const { data: ownedSubstations, error } = await admin
+      .from('substations')
+      .select('id')
+      .or(filters.join(','))
+
+    if (error) {
+      if (isMissingTableError(error)) {
+        return 0
+      }
+      if (isSubstationProfileUuidError(error)) {
+        const warnMsg = `Skipped substation owner cleanup: ${error.message}`
+        if (!warnings.includes(warnMsg)) {
+          warnings.push(warnMsg)
+        }
+        return 0
+      }
+      throw new Error(error.message)
+    }
+
+    let deleted = 0
+    for (const row of ownedSubstations || []) {
+      const substationId = String(row.id || '').trim()
+      if (!substationId) {
+        continue
+      }
+      const others = await countOtherActiveUsersOnSubstation(admin, substationId, profileId)
+      if (others > 0) {
+        continue
+      }
+      collectDeleteResult(
+        counts,
+        warnings,
+        'erp_records',
+        await deleteWhereIn(admin, 'erp_records', 'substation_id', [substationId]),
+      )
+      const removed = await deleteWhereIn(admin, 'substations', 'id', [substationId])
+      deleted += removed.count
+    }
+    return deleted
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (isSubstationProfileUuidError({ message })) {
+      const warnMsg = `Skipped substation owner cleanup: ${message}`
+      if (!warnings.includes(warnMsg)) {
+        warnings.push(warnMsg)
+      }
       return 0
     }
-    throw new Error(error.message)
+    throw error
   }
-
-  let deleted = 0
-  for (const row of ownedSubstations || []) {
-    const substationId = String(row.id || '').trim()
-    if (!substationId) {
-      continue
-    }
-    const others = await countOtherActiveUsersOnSubstation(admin, substationId, profileId)
-    if (others > 0) {
-      continue
-    }
-    collectDeleteResult(
-      counts,
-      warnings,
-      'erp_records',
-      await deleteWhereIn(admin, 'erp_records', 'substation_id', [substationId]),
-    )
-    const removed = await deleteWhereIn(admin, 'substations', 'id', [substationId])
-    deleted += removed.count
-  }
-  return deleted
 }
 
 export async function purgeUserRelatedData(
@@ -322,6 +383,9 @@ export async function purgeUserRelatedData(
     role?: string | null
     firebase_uid?: string | null
     auth_user_id?: string | null
+    created_by_profile_id?: string | null
+    parent_admin_id?: string | null
+    deleted_by?: string | null
   },
 ) {
   const profileId = String(target.id || '').trim()
