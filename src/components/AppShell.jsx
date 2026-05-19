@@ -24,9 +24,10 @@ import AppIcon from './ui/AppIcon'
 import Qt33OffsiteBrand from './ui/Qt33OffsiteBrand'
 import { startRouteLoading } from '../lib/pageLoading'
 import {
-  isConnectedLiveMultiUserProfile,
-  isOfflineLocalSingleUserProfile,
-} from '../lib/runtimeConfig'
+  isConnectedAppProfile,
+  useLauncherHomeLayout,
+} from '../lib/appProfile'
+import { isOfflineLocalSingleUserProfile } from '../lib/runtimeConfig'
 import { isGlobalAdminRole } from '../lib/rbac'
 import {
   configureRealtimeSync,
@@ -75,8 +76,6 @@ export default function AppShell() {
     roleLabel,
   } = useAuth()
 
-  const useLauncherHomeLayout =
-    isOfflineLocalSingleUserProfile || isConnectedLiveMultiUserProfile
   const headerRef = useRef(null)
   const dropdownRef = useRef(null)
   const sidebarBeforeWorkspaceExpandRef = useRef(null)
@@ -109,6 +108,7 @@ export default function AppShell() {
     getPreferredSubstationId(),
   )
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const [launcherDrawerOpen, setLauncherDrawerOpen] = useState(false)
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1366,
   )
@@ -424,6 +424,10 @@ export default function AppShell() {
   }, [showMobileSidebar])
 
   useEffect(() => {
+    setLauncherDrawerOpen(false)
+  }, [location.pathname])
+
+  useEffect(() => {
     if (!isCompactViewport) {
       return
     }
@@ -503,7 +507,7 @@ export default function AppShell() {
         sidebarCollapsed ? 'app-shell-sidebar-collapsed' : '',
         activeItem?.focusMode ? 'app-shell-focus' : '',
         isWorkspaceExpanded ? 'app-shell-workspace-expanded' : '',
-        useLauncherHomeLayout ? 'app-shell-offline-no-sidebar' : '',
+        useLauncherHomeLayout ? 'app-shell-launcher-home' : '',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -513,7 +517,7 @@ export default function AppShell() {
         ref={headerRef}
         className={[
           'workspace-header',
-          useLauncherHomeLayout ? 'workspace-header-offline' : '',
+          useLauncherHomeLayout ? 'workspace-header-launcher' : '',
           isCompactViewport ? 'workspace-header-compact' : '',
           isPhoneViewport ? 'workspace-header-phone' : '',
         ]
@@ -581,7 +585,17 @@ export default function AppShell() {
 
         <div className="workspace-header-inner">
           <div className="workspace-header-left">
-            {!useLauncherHomeLayout ? (
+            {useLauncherHomeLayout ? (
+              <button
+                type="button"
+                className="header-icon-button"
+                onClick={() => setLauncherDrawerOpen((current) => !current)}
+                aria-label={launcherDrawerOpen ? 'Close menu' : 'Open account menu'}
+                aria-expanded={launcherDrawerOpen}
+              >
+                <AppIcon name="menu" />
+              </button>
+            ) : (
               <button
                 type="button"
                 className="header-icon-button"
@@ -590,7 +604,7 @@ export default function AppShell() {
               >
                 <AppIcon name="menu" />
               </button>
-            ) : null}
+            )}
 
             {!useLauncherHomeLayout ? (
               <button
@@ -630,6 +644,19 @@ export default function AppShell() {
           </div>
 
           <div className="workspace-header-right">
+            {useLauncherHomeLayout && isConnectedAppProfile ? (
+              <button
+                type="button"
+                className="header-icon-button workspace-sync-icon-button"
+                onClick={() => void handleManualSync()}
+                disabled={!syncState.online || manualSyncBusy || syncState.syncing}
+                title={manualSyncBusy || syncState.syncing ? 'Syncing…' : 'Sync now'}
+                aria-label="Sync now"
+              >
+                <AppIcon name="sync" size={20} />
+              </button>
+            ) : null}
+
             {!useLauncherHomeLayout ? (
               <div ref={dropdownRef} className="workspace-profile-shell">
               <button
@@ -666,7 +693,7 @@ export default function AppShell() {
                   <button
                     type="button"
                     className="workspace-profile-action"
-                    onClick={() => navigate('/session')}
+                    onClick={() => navigate('/app/session')}
                   >
                     <AppIcon name="session" size={16} />
                     <span>Session</span>
@@ -765,6 +792,62 @@ export default function AppShell() {
         />
       ) : null}
 
+      {useLauncherHomeLayout ? (
+        <>
+          <button
+            type="button"
+            className={[
+              'workspace-sidebar-backdrop',
+              launcherDrawerOpen ? 'workspace-sidebar-backdrop-visible' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            aria-label="Close account menu"
+            aria-hidden={!launcherDrawerOpen}
+            tabIndex={launcherDrawerOpen ? 0 : -1}
+            onClick={() => setLauncherDrawerOpen(false)}
+          />
+          <aside
+            className={[
+              'launcher-account-drawer',
+              launcherDrawerOpen ? 'launcher-account-drawer-open' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            aria-label="Account menu"
+            aria-hidden={!launcherDrawerOpen}
+          >
+            <div className="launcher-account-drawer-brand">
+              <Qt33OffsiteBrand variant="header" />
+              <strong>{currentUserName}</strong>
+              <span className="muted-copy">{roleLabel || 'User'}</span>
+            </div>
+            <button
+              type="button"
+              className="workspace-profile-action"
+              onClick={() => {
+                setLauncherDrawerOpen(false)
+                navigate('/app/session')
+              }}
+            >
+              <AppIcon name="session" size={16} />
+              <span>Session / Settings</span>
+            </button>
+            {isConnectedAppProfile ? (
+              <button
+                type="button"
+                className="workspace-profile-action workspace-profile-action-danger"
+                onClick={() => void signOut()}
+                disabled={!session || authBusy}
+              >
+                <AppIcon name="signOut" size={16} />
+                <span>{authBusy ? 'Working…' : 'Sign out'}</span>
+              </button>
+            ) : null}
+          </aside>
+        </>
+      ) : null}
+
       <div className="workspace-body">
         {!useLauncherHomeLayout ? (
         <aside className="sidebar workspace-sidebar" aria-label="Primary navigation">
@@ -817,14 +900,14 @@ export default function AppShell() {
                       className={({ isActive }) =>
                         [
                           'nav-link workspace-nav-link',
-                          isActive || (location.pathname === '/app' && item.to === '/app')
+                          isActive
                             ? 'nav-link-active workspace-nav-link-active'
                             : '',
                         ]
                           .filter(Boolean)
                           .join(' ')
                       }
-                      end={item.to === '/app'}
+                      end={item.to === '/app/dashboard'}
                     >
                       <span className="workspace-nav-link-icon">
                         <AppIcon name={item.icon} size={18} />
@@ -868,12 +951,8 @@ export default function AppShell() {
 
           <Suspense
             fallback={
-              <div className="loading-screen">
-                <div className="loading-card">
-                  <p className="eyebrow">QT33</p>
-                  <h1>Loading module…</h1>
-                  <p>Please wait.</p>
-                </div>
+              <div className="loading-screen loading-screen-spinner-only" role="status" aria-live="polite">
+                <div className="global-loading-spinner" aria-hidden="true" />
               </div>
             }
           >

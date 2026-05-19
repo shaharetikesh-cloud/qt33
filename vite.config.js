@@ -6,10 +6,20 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const apiTarget = `http://localhost:${env.LOCAL_SERVER_PORT || '8787'}`
 
-  const isOfflineBuild =
-    mode === 'offline' ||
-    String(env.VITE_RUNTIME_PROFILE || '').trim().toLowerCase() ===
-      'offline-local-single-user'
+  const isOfflineBuild = mode === 'offline'
+  const isConnectedBuild = mode === 'connected'
+
+  if (isOfflineBuild && env.VITE_RUNTIME_PROFILE !== 'offline-local-single-user') {
+    throw new Error(
+      'Offline build requires VITE_RUNTIME_PROFILE=offline-local-single-user in .env.offline',
+    )
+  }
+
+  if (isConnectedBuild && env.VITE_RUNTIME_PROFILE !== 'connected-live-multi-user') {
+    throw new Error(
+      'Connected build requires VITE_RUNTIME_PROFILE=connected-live-multi-user in .env.connected',
+    )
+  }
 
   return {
     plugins: [react()],

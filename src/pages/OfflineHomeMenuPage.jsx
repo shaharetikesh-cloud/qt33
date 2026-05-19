@@ -22,6 +22,9 @@ export default function OfflineHomeMenuPage() {
     const rows = []
     for (const group of groups) {
       for (const item of group.items) {
+        if (item.to === '/app') {
+          continue
+        }
         rows.push({
           ...item,
           cardLabel: labelOverrides[item.to] || item.pageTitle || item.label,

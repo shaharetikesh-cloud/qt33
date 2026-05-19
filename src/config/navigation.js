@@ -59,7 +59,7 @@ export const navigationGroups = [
     label: 'Dashboard',
     items: [
       {
-        to: '/app',
+        to: '/app/dashboard',
         label: 'Dashboard',
         icon: 'overview',
         section: 'Dashboard',
@@ -343,8 +343,8 @@ export function findNavigationItem(pathname, options = {}) {
     return prefix
   }
 
-  if (normalized === '/app' || normalized === '/') {
-    const dashboardHome = allNavigationItems.find((item) => item.to === '/app')
+  if (normalized === '/app/dashboard') {
+    const dashboardHome = allNavigationItems.find((item) => item.to === '/app/dashboard')
     return dashboardHome || allNavigationItems[0]
   }
 

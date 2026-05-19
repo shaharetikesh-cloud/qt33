@@ -19,11 +19,13 @@ import AppShell from './components/AppShell'
 
 import { AuthProvider, useAuth } from './context/AuthContext'
 
+import { useLauncherHomeLayout } from './lib/appProfile'
+
 import { startRouteLoading, stopRouteLoading, subscribePageLoading } from './lib/pageLoading'
 
 import { isOfflineLocalSingleUserProfile } from './lib/runtimeConfig'
 
-const AppRouter = isOfflineLocalSingleUserProfile ? HashRouter : BrowserRouter
+const AppRouter = Capacitor.isNativePlatform() ? HashRouter : BrowserRouter
 
 function AdminOnlyPage({ children }) {
 
@@ -108,6 +110,8 @@ const FeederHistoryAccountPage = lazy(() => import('./pages/FeederHistoryAccount
 const HistoryRegisterPage = lazy(() => import('./pages/HistoryRegisterPage'))
 
 const HomePage = lazy(() => import('./pages/HomePage'))
+
+const OfflineHomeMenuPage = lazy(() => import('./pages/OfflineHomeMenuPage'))
 
 const LoginPage = lazy(() => import('./pages/LoginPage'))
 
@@ -209,18 +213,8 @@ function LoadingScreen() {
 
   return (
 
-    <div className="loading-screen">
-
-      <div className="loading-card">
-
-        <p className="eyebrow">QT33</p>
-
-        <h1>Preparing local workspace...</h1>
-
-        <p>Device storage init hot aahe. Krupaya thoda wait kara.</p>
-
-      </div>
-
+    <div className="loading-screen loading-screen-spinner-only" role="status" aria-live="polite">
+      <div className="global-loading-spinner" aria-hidden="true" />
     </div>
 
   )
@@ -237,58 +231,43 @@ function NativeBackButtonHandler() {
 
   useEffect(() => {
 
-    if (!isOfflineLocalSingleUserProfile || !Capacitor.isNativePlatform()) {
-
+    if (!useLauncherHomeLayout || !Capacitor.isNativePlatform()) {
       return () => {}
-
     }
 
-
-
     let backBusy = false
+    let lastHomeBackPress = 0
 
     const listenerPromise = CapacitorApp.addListener('backButton', async ({ canGoBack }) => {
-
       if (backBusy) {
-
         return
-
       }
-
       backBusy = true
-
       try {
-
-        const atDashboard =
-
+        const atHome =
           location.pathname === '/app' || location.pathname === '/app/'
 
-        if (atDashboard || !canGoBack) {
-
-          const shouldExit = window.confirm('Exit application?')
-
-          if (shouldExit) {
-
-            await CapacitorApp.exitApp()
-
-          }
-
+        if (!atHome && canGoBack) {
+          window.history.back()
           return
-
         }
 
-        window.history.back()
+        const now = Date.now()
+        if (now - lastHomeBackPress < 2000) {
+          const shouldExit = window.confirm('Exit application?')
+          if (shouldExit) {
+            await CapacitorApp.exitApp()
+          }
+          lastHomeBackPress = 0
+          return
+        }
 
+        lastHomeBackPress = now
       } finally {
-
         window.setTimeout(() => {
-
           backBusy = false
-
         }, 150)
-
       }
-
     })
 
 
@@ -299,15 +278,10 @@ function NativeBackButtonHandler() {
 
     }
 
-  }, [location.pathname])
-
-
+  }, [location.pathname, useLauncherHomeLayout])
 
   return null
-
 }
-
-
 
 function PublicRoute() {
 
@@ -392,9 +366,11 @@ function ProtectedRoute() {
 
 
 function WorkspaceIndexPage() {
+  if (useLauncherHomeLayout) {
+    return <OfflineHomeMenuPage />
+  }
 
   return <HomePage />
-
 }
 
 
@@ -508,9 +484,6 @@ function GlobalLoadingLayer() {
     <div className="global-loading-simple" role="status" aria-live="polite">
 
       <div className="global-loading-spinner" aria-hidden="true" />
-
-      <span>Loading page, please wait...</span>
-
     </div>
 
   )
@@ -734,6 +707,8 @@ export default function App() {
           <Route path="/app" element={<ProtectedRoute />}>
 
             <Route index element={<WorkspaceIndexPage />} />
+
+            <Route path="dashboard" element={<HomePage />} />
 
             <Route
 

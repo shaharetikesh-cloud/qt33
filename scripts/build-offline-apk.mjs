@@ -11,6 +11,12 @@ const sqlitePath = path.join(rootDir, 'local-data', 'unified-msedcl-local.sqlite
 const publicDir = path.join(rootDir, 'public')
 const tempSeedPath = path.join(publicDir, 'offline-seed.json')
 const androidDir = path.join(rootDir, 'android')
+const distDir = path.join(rootDir, 'dist')
+const releaseDir = path.join(rootDir, 'release-artifacts', 'offline')
+const releaseApkPath = path.join(releaseDir, 'unified-msedcl-offline-release.apk')
+const releaseAabPath = path.join(releaseDir, 'unified-msedcl-offline-release.aab')
+const gradleApkPath = path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk')
+const gradleAabPath = path.join(androidDir, 'app', 'build', 'outputs', 'bundle', 'release', 'app-release.aab')
 const defaultApkPath = path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk')
 const offlineApkPath = path.join(
   androidDir,
@@ -435,12 +441,22 @@ function cleanupTemporarySeedFile() {
   }
 }
 
-function copyOfflineApk() {
-  if (!fs.existsSync(defaultApkPath)) {
-    throw new Error(`APK output sapadla nahi: ${defaultApkPath}`)
+function cleanDist() {
+  if (fs.existsSync(distDir)) {
+    fs.rmSync(distDir, { recursive: true, force: true })
   }
+}
 
-  fs.copyFileSync(defaultApkPath, offlineApkPath)
+function copyArtifact(source, target) {
+  if (!fs.existsSync(source)) {
+    throw new Error(`Build output sapadla nahi: ${source}`)
+  }
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  fs.copyFileSync(source, target)
+}
+
+function copyOfflineApk() {
+  copyArtifact(defaultApkPath, offlineApkPath)
 }
 
 function applyJava17CompatibilityPatches() {
@@ -473,19 +489,35 @@ let patchedFiles = []
 
 try {
   writeTemporarySeedFile()
+  console.log('[offline-build] Cleaning dist and building offline web bundle…')
+  cleanDist()
   run(getCommand('npm'), ['run', 'build:offline'], { cwd: rootDir })
+  run('node', ['scripts/assert-dist-profile.mjs', 'offline'], { cwd: rootDir })
   run(getCommand('npm'), ['run', 'android:sync'], { cwd: rootDir })
   patchedFiles = applyJava17CompatibilityPatches()
   run(
     process.platform === 'win32' ? 'gradlew.bat' : './gradlew',
     [
-      'assembleDebug',
+      'assembleRelease',
+      'bundleRelease',
       '-PofflineBuild=true',
+      '-PconnectedBuild=false',
+      '-PappIdOverride=in.qt33.dlr',
     ],
     { cwd: androidDir },
   )
+  copyArtifact(gradleApkPath, releaseApkPath)
+  copyArtifact(gradleAabPath, releaseAabPath)
+  run(
+    process.platform === 'win32' ? 'gradlew.bat' : './gradlew',
+    ['assembleDebug', '-PofflineBuild=true', '-PconnectedBuild=false'],
+    { cwd: androidDir },
+  )
   copyOfflineApk()
-  console.log(`Offline APK ready: ${offlineApkPath}`)
+  console.log(`[offline-build] Release APK: ${releaseApkPath}`)
+  console.log(`[offline-build] Release AAB: ${releaseAabPath}`)
+  console.log(`[offline-build] Debug APK: ${offlineApkPath}`)
+  console.log('[offline-build] Package: in.qt33.dlr | Profile: offline-local-single-user')
 } finally {
   restorePatchedFiles(patchedFiles)
   cleanupTemporarySeedFile()

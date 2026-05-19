@@ -7,16 +7,12 @@ const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 const rootDir = path.resolve(__dirname, '..')
 const androidDir = path.join(rootDir, 'android')
-const defaultApkPath = path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk')
-const connectedApkPath = path.join(
-  androidDir,
-  'app',
-  'build',
-  'outputs',
-  'apk',
-  'debug',
-  'unified-msedcl-connected-debug.apk',
-)
+const distDir = path.join(rootDir, 'dist')
+const releaseDir = path.join(rootDir, 'release-artifacts', 'connected')
+const releaseApkPath = path.join(releaseDir, 'unified-msedcl-connected-release.apk')
+const releaseAabPath = path.join(releaseDir, 'unified-msedcl-connected-release.aab')
+const gradleApkPath = path.join(androidDir, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk')
+const gradleAabPath = path.join(androidDir, 'app', 'build', 'outputs', 'bundle', 'release', 'app-release.aab')
 
 function run(command, args, options = {}) {
   const result =
@@ -30,28 +26,17 @@ function run(command, args, options = {}) {
             [command, ...args]
               .map((part) => {
                 const value = String(part)
-                return /[\s"]/u.test(value)
-                  ? `"${value.replace(/"/g, '\\"')}"`
-                  : value
+                return /[\s"]/u.test(value) ? `"${value.replace(/"/g, '\\"')}"` : value
               })
               .join(' '),
           ],
-          {
-            stdio: 'inherit',
-            shell: false,
-            ...options,
-          },
+          { stdio: 'inherit', shell: false, ...options },
         )
-      : spawnSync(command, args, {
-          stdio: 'inherit',
-          shell: false,
-          ...options,
-        })
+      : spawnSync(command, args, { stdio: 'inherit', shell: false, ...options })
 
   if (result.error) {
     throw result.error
   }
-
   if (result.status !== 0) {
     throw new Error(`${command} ${args.join(' ')} failed with exit code ${result.status}`)
   }
@@ -61,24 +46,39 @@ function getCommand(base) {
   return process.platform === 'win32' ? `${base}.cmd` : base
 }
 
-function copyConnectedApk() {
-  if (!fs.existsSync(defaultApkPath)) {
-    throw new Error(`APK output not found: ${defaultApkPath}`)
+function cleanDist() {
+  if (fs.existsSync(distDir)) {
+    fs.rmSync(distDir, { recursive: true, force: true })
   }
-
-  fs.copyFileSync(defaultApkPath, connectedApkPath)
 }
 
+function copyArtifact(source, target) {
+  if (!fs.existsSync(source)) {
+    throw new Error(`Build output not found: ${source}`)
+  }
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  fs.copyFileSync(source, target)
+}
+
+console.log('[connected-build] Cleaning dist and building connected web bundle…')
+cleanDist()
 run(getCommand('npm'), ['run', 'build:connected'], { cwd: rootDir })
+run('node', ['scripts/assert-dist-profile.mjs', 'connected'], { cwd: rootDir })
 run(getCommand('npm'), ['run', 'android:sync'], { cwd: rootDir })
-run(
-  process.platform === 'win32' ? 'gradlew.bat' : './gradlew',
-  [
-    'assembleDebug',
-    '-PconnectedBuild=true',
-    '-PappIdOverride=com.qt33.connected',
-  ],
-  { cwd: androidDir },
-)
-copyConnectedApk()
-console.log(`Connected APK ready: ${connectedApkPath}`)
+
+const gradleArgs = [
+  'assembleRelease',
+  'bundleRelease',
+  '-PconnectedBuild=true',
+  '-PofflineBuild=false',
+  '-PappIdOverride=com.qt33.connected',
+]
+
+run(process.platform === 'win32' ? 'gradlew.bat' : './gradlew', gradleArgs, { cwd: androidDir })
+
+copyArtifact(gradleApkPath, releaseApkPath)
+copyArtifact(gradleAabPath, releaseAabPath)
+
+console.log(`[connected-build] APK: ${releaseApkPath}`)
+console.log(`[connected-build] AAB: ${releaseAabPath}`)
+console.log('[connected-build] Package: com.qt33.connected | Profile: connected-live-multi-user')

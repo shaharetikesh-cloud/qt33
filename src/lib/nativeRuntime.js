@@ -1,25 +1,10 @@
 import { Capacitor } from '@capacitor/core'
 import { App } from '@capacitor/app'
 import { Network } from '@capacitor/network'
-import { Toast } from '@capacitor/toast'
 import { emitSyncStateSnapshot, scheduleSync, setOnlineState } from './syncEngine'
-import { isOfflineLocalSingleUserProfile } from './runtimeConfig'
 
 function isNative() {
   return Capacitor.isNativePlatform()
-}
-
-async function showConnectivityToast(isOnline) {
-  if (!isNative()) {
-    return
-  }
-  if (isOfflineLocalSingleUserProfile) {
-    return
-  }
-  await Toast.show({
-    text: isOnline ? 'Back online. Sync resumed.' : 'Offline mode enabled.',
-    duration: 'short',
-  })
 }
 
 export async function initializeNativeRuntime() {
@@ -38,7 +23,6 @@ export async function initializeNativeRuntime() {
       const connected = Boolean(status.connected)
       setOnlineState(connected)
       emitSyncStateSnapshot()
-      void showConnectivityToast(connected)
       if (connected) {
         scheduleSync(60)
       }

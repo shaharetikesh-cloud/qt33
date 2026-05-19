@@ -4,6 +4,10 @@ import java.io.FileInputStream
 
 def offlineBuild = (project.findProperty('offlineBuild') ?: "false").toString().toBoolean()
 def connectedBuild = (project.findProperty('connectedBuild') ?: "false").toString().toBoolean()
+
+if (offlineBuild && connectedBuild) {
+    throw new GradleException("Cannot enable offlineBuild and connectedBuild in the same Android build.")
+}
 def appIdOverride = project.findProperty('appIdOverride') ?: (offlineBuild
     ? "in.qt33.dlr"
     : (connectedBuild ? "com.qt33.connected" : "in.qt33.dlr"))
