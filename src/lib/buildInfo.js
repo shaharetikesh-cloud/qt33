@@ -2,7 +2,7 @@
 export const BUILD_COMMIT =
   import.meta.env.MODE === 'offline'
     ? 'offline-saved-record-view-print-actions-fix'
-    : 'web-login-intro-qt33-setup-guide-fix'
+    : 'web-adsense-privacy-policy-update'
 
 export const BUILD_MARKER = `Build commit: ${BUILD_COMMIT}`
 

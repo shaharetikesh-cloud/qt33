@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import ReportActions from '../components/reporting/ReportActions'
+import ContentPageAd from '../components/ContentPageAd'
 import { GenericMonthlyReportView } from '../components/reporting/ReportLayouts'
 import { useAuth } from '../context/AuthContext'
 import { toMonthKey } from '../lib/dateUtils'
@@ -383,6 +384,8 @@ export default function ReportCenterPage() {
           />
         </section>
       ) : null}
+
+      <ContentPageAd placement="reports" className="report-center-ad-slot" />
     </div>
   )
 }

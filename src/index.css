@@ -6803,3 +6803,39 @@ section,
   font-size: 0.92rem;
 }
 
+.ad-container {
+  margin: 1rem 0;
+  min-height: 90px;
+  overflow: hidden;
+  text-align: center;
+}
+
+.ad-container.dashboard-ad-slot,
+.ad-container.report-center-ad-slot,
+.ad-container.saved-records-ad-slot {
+  max-width: 100%;
+}
+
+.auth-footer-links {
+  margin-top: 1.25rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-subtle, #e5e7eb);
+  text-align: center;
+}
+
+.privacy-policy-page .content-card h2 {
+  margin-top: 0.5rem;
+}
+
+.privacy-connected-app-section {
+  border-left: 4px solid var(--accent, #2563eb);
+  padding-left: 1rem;
+}
+
+@media print {
+  .ad-container,
+  .adsbygoogle {
+    display: none !important;
+  }
+}
+

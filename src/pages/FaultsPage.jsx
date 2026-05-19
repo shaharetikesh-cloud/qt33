@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import SavedRecordDetailGrid from '../components/SavedRecordDetailGrid'
+import ContentPageAd from '../components/ContentPageAd'
 import SavedRecordTableActions from '../components/SavedRecordTableActions'
 import SavedRecordViewModal from '../components/SavedRecordViewModal'
 import ReportActions from '../components/reporting/ReportActions'
@@ -606,6 +607,8 @@ export default function FaultsPage() {
           </table>
         </div>
       </section>
+
+      <ContentPageAd placement="savedRecords" className="saved-records-ad-slot" />
 
       <section
         id="fault-report-block"

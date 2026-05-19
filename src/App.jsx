@@ -57,6 +57,7 @@ const NoticeBoardPage = lazy(() => import('./pages/NoticeBoardPage'))
 const ReportCenterPage = lazy(() => import('./pages/ReportCenterPage'))
 const SessionPage = lazy(() => import('./pages/SessionPage'))
 const DeleteAccountInfoPage = lazy(() => import('./pages/DeleteAccountInfoPage'))
+const PrivacyPolicyPage = lazy(() => import('./pages/PrivacyPolicyPage'))
 const SubstationsPage = lazy(() => import('./pages/SubstationsPage'))
 const SyncMonitorPage = lazy(() => import('./pages/SyncMonitorPage'))
 const UsersPage = lazy(() => import('./pages/UsersPage'))
@@ -214,6 +215,22 @@ export default function App() {
             element={
               <Suspense fallback={<LoadingScreen />}>
                 <DeleteAccountInfoPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/privacy-policy"
+            element={
+              <Suspense fallback={<LoadingScreen />}>
+                <PrivacyPolicyPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/privacy"
+            element={
+              <Suspense fallback={<LoadingScreen />}>
+                <PrivacyPolicyPage />
               </Suspense>
             }
           />

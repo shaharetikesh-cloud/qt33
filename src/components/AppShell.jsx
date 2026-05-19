@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   findNavigationItem,
   getVisibleNavigationGroups,
@@ -879,8 +879,10 @@ export default function AppShell() {
           >
             <Outlet />
           </Suspense>
-          <section className="content-card" style={{ marginTop: '1rem' }}>
+          <section className="content-card workspace-footer-card" style={{ marginTop: '1rem' }}>
             <p className="muted-copy">
+              <Link to="/privacy-policy">Privacy Policy</Link>
+              {' · '}
               Contact: qt33dlrerp@gmail.com |{' '}
               <a
                 href="https://youtube.com/@qt-unifiedsubstationerp?si=AMl-m0btmMKwHAjh"

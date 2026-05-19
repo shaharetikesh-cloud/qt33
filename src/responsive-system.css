@@ -549,6 +549,11 @@
     line-height: 1.35;
   }
 
+  .ad-container,
+  .adsbygoogle {
+    display: none !important;
+  }
+
   .workspace-header,
   .workspace-sidebar,
   .workspace-sidebar-backdrop,

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { consumeAccountDeletionSuccessMessage } from '../lib/accountDeletion'
 import { isLocalSqlMode, isOfflineLocalSingleUserProfile } from '../lib/runtimeConfig'
@@ -492,6 +493,12 @@ export default function LoginPage() {
             </button>
           </form>
         ) : null}
+
+        <p className="auth-footer-links muted-copy">
+          <Link to="/privacy-policy">Privacy Policy</Link>
+          {' · '}
+          <Link to="/delete-account">Delete account</Link>
+        </p>
       </section>
     </div>
   )

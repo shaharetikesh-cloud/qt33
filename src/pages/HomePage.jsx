@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { localGetDashboardSummary, localTrackVisitor } from '../lib/localApi'
 import AppIcon from '../components/ui/AppIcon'
+import ContentPageAd from '../components/ContentPageAd'
 import { isLocalSqlMode, isOfflineLocalSingleUserProfile } from '../lib/runtimeConfig'
 import {
   listDlrRecords,
@@ -287,6 +288,8 @@ export default function HomePage() {
           </div>
         </article>
       </section>
+
+      <ContentPageAd placement="dashboard" className="dashboard-ad-slot" />
 
       <section className="content-card">
         <p className="muted-copy">

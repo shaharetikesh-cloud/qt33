@@ -56,9 +56,7 @@ export default function DeleteAccountInfoPage() {
           Deleted accounts are blocked from login immediately. Operational backups may retain copies
           of deleted data for up to <strong>90 days</strong> before automatic purge, as described in
           our{' '}
-          <a href="./privacy-policy.html" target="_blank" rel="noreferrer">
-            Privacy Policy
-          </a>
+          <Link to="/privacy-policy">Privacy Policy</Link>
           .
         </p>
       </section>
