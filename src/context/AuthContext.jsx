@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useCallback, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import {
   clearLocalSession,
   localChangePassword,
@@ -35,9 +35,9 @@ import { firebaseAuth } from '../lib/firebase'
 import { setSupabaseAccessTokenProvider } from '../lib/supabase'
 import { onAuthStateChanged, onIdTokenChanged } from 'firebase/auth'
 import {
-  bindSyncAuthContext,
   handleSyncAuthEvent,
   isProfileSyncReady,
+  stabilizeSyncForProfile,
   stopSyncEngine,
 } from '../lib/syncEngine'
 import {
@@ -91,6 +91,11 @@ export function AuthProvider({ children }) {
     isLocalSqlMode ? null : supabaseConfigError,
   )
   const [recoveryMode, setRecoveryMode] = useState(false)
+  const profileRef = useRef(null)
+
+  useEffect(() => {
+    profileRef.current = profile
+  }, [profile])
 
   const applyAuthPayload = useCallback((payload) => {
     setSession(payload?.session ?? null)
@@ -98,8 +103,7 @@ export function AuthProvider({ children }) {
 
     if (isLocalSqlMode) {
       if (payload?.profile && isProfileSyncReady(payload.profile)) {
-        bindSyncAuthContext({ profile: payload.profile })
-        handleSyncAuthEvent('LOGIN_STABILIZED', { profile: payload.profile })
+        void stabilizeSyncForProfile(payload.profile)
       } else if (!payload?.profile) {
         stopSyncEngine()
       }
@@ -154,8 +158,7 @@ export function AuthProvider({ children }) {
     setProfile(profile)
     setProfileError(null)
     if (isLocalSqlMode && isProfileSyncReady(profile)) {
-      bindSyncAuthContext({ profile })
-      handleSyncAuthEvent('LOGIN_STABILIZED', { profile })
+      void stabilizeSyncForProfile(profile)
     }
     return profile
   }, [])
@@ -184,7 +187,11 @@ export function AuthProvider({ children }) {
         email: nextSession.user.email || '',
       })
       if (loadedProfile && isProfileSyncReady(loadedProfile)) {
-        handleSyncAuthEvent(event || 'SIGNED_IN', { profile: loadedProfile })
+        if (isLocalSqlMode) {
+          void stabilizeSyncForProfile(loadedProfile)
+        } else {
+          handleSyncAuthEvent(event || 'SIGNED_IN', { profile: loadedProfile })
+        }
       }
     },
     [loadSupabaseProfile],
@@ -272,7 +279,10 @@ export function AuthProvider({ children }) {
             if (!alive || !user) {
               return
             }
-            handleSyncAuthEvent('TOKEN_REFRESHED')
+            const currentProfile = profileRef.current
+            handleSyncAuthEvent('TOKEN_REFRESHED', {
+              profile: isProfileSyncReady(currentProfile) ? currentProfile : null,
+            })
           })
         : () => {}
 
@@ -373,8 +383,7 @@ export function AuthProvider({ children }) {
         applyAuthPayload(payload)
         setRecoveryMode(false)
         if (payload?.profile && isProfileSyncReady(payload.profile)) {
-          bindSyncAuthContext({ profile: payload.profile })
-          handleSyncAuthEvent('SIGNED_IN', { profile: payload.profile })
+          void stabilizeSyncForProfile(payload.profile)
         }
         return payload
       }

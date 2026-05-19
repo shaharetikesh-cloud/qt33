@@ -16,7 +16,8 @@ import {
   supabase,
 } from './supabase'
 import { firebaseAuth } from './firebase'
-import { ensureFirebaseIdToken } from './authSession'
+import { ensureFirebaseIdToken, waitForSupabaseAccessToken } from './authSession'
+import { isWebAppProfile } from './appProfile'
 
 const listeners = new Set()
 let syncInFlight = false
@@ -33,6 +34,7 @@ let syncPaused = false
 let syncPauseReason = ''
 let auth401Latch = false
 let pendingAuthResume = false
+let loginStabilized = false
 const realtimeChangedScopes = new Set()
 const REALTIME_FLUSH_DEBOUNCE_MS = 450
 const REALTIME_BATCH_LIMIT = 12
@@ -47,9 +49,9 @@ export const SYNC_PAUSE_REASONS = {
 
 const SYNC_PAUSE_MESSAGES = {
   [SYNC_PAUSE_REASONS.AUTH_SESSION_MISSING]:
-    'Sync paused: login session not attached to sync engine. Please reopen app or login again.',
+    'Sync paused: login session not attached to sync engine. Please refresh or login again.',
   [SYNC_PAUSE_REASONS.AUTH_401]:
-    'Sync paused: login session not attached to sync engine. Please reopen app or login again.',
+    'Sync paused: login session not attached to sync engine. Please refresh or login again.',
   [SYNC_PAUSE_REASONS.AUTH_403]:
     'Sync paused: substation access policy blocked cloud sync (HTTP 403).',
   [SYNC_PAUSE_REASONS.LOGIN_REQUIRED]:
@@ -110,7 +112,39 @@ function isMissingErpRecordsError(error) {
 }
 
 function getSyncErrorStatus(error) {
-  return Number(error?.status || error?.statusCode || 0)
+  const direct = Number(error?.status || error?.statusCode || 0)
+  if (direct) {
+    return direct
+  }
+
+  const code = String(error?.code || '').toUpperCase()
+  if (code === 'PGRST301' || code === '401') {
+    return 401
+  }
+  if (code === '42501' || code === '403') {
+    return 403
+  }
+
+  const message = String(error?.message || error?.details || error?.hint || '').toLowerCase()
+  if (
+    message.includes('jwt') ||
+    message.includes('not authenticated') ||
+    message.includes('invalid token') ||
+    message.includes('missing authorization')
+  ) {
+    return 401
+  }
+  if (message.includes('row-level security') || message.includes('permission denied')) {
+    return 403
+  }
+  if (/\b401\b/.test(message)) {
+    return 401
+  }
+  if (/\b403\b/.test(message)) {
+    return 403
+  }
+
+  return 0
 }
 
 function isAuth401SyncError(error) {
@@ -171,7 +205,7 @@ export function getSyncPauseState() {
   }
 }
 
-async function resolveSyncAuthSession({ forceRefresh = false } = {}) {
+async function resolveSyncAuthSession({ forceRefresh = false, waitForToken = false } = {}) {
   const diagnostics = getSupabaseAuthDiagnostics()
   const firebaseUser = firebaseAuth?.currentUser
   let supabaseSession = null
@@ -184,10 +218,18 @@ async function resolveSyncAuthSession({ forceRefresh = false } = {}) {
     }
   }
 
-  const accessToken =
-    (await getSupabaseAccessToken({ forceRefresh })) ||
-    (await ensureFirebaseIdToken(firebaseUser, { forceRefresh })) ||
-    normalizeAuthTokenValue(supabaseSession?.access_token)
+  let accessToken = null
+  if (waitForToken) {
+    accessToken =
+      (await waitForSupabaseAccessToken({ forceRefresh })) ||
+      (await ensureFirebaseIdToken(firebaseUser, { forceRefresh }))
+  }
+  if (!accessToken) {
+    accessToken =
+      (await getSupabaseAccessToken({ forceRefresh })) ||
+      (await ensureFirebaseIdToken(firebaseUser, { forceRefresh })) ||
+      normalizeAuthTokenValue(supabaseSession?.access_token)
+  }
 
   let tokenExpiresAt = ''
   if (firebaseUser) {
@@ -269,6 +311,7 @@ export function stopSyncEngine() {
   boundSyncProfile = null
   syncAuthBound = false
   syncState.authBound = false
+  loginStabilized = false
   pendingAuthResume = false
   if (syncTimer) {
     clearTimeout(syncTimer)
@@ -318,7 +361,7 @@ async function logPreUpsertDiagnostics(context = {}) {
 }
 
 async function assertSyncAuthReady(context = 'erp_records_write') {
-  const session = await resolveSyncAuthSession()
+  const session = await resolveSyncAuthSession({ waitForToken: true })
   if (!session.hasSession || !session.accessToken) {
     pauseSync(SYNC_PAUSE_REASONS.AUTH_SESSION_MISSING)
     await logPreUpsertDiagnostics({ context, reason: SYNC_PAUSE_REASONS.AUTH_SESSION_MISSING })
@@ -335,16 +378,96 @@ async function assertSyncAuthReady(context = 'erp_records_write') {
 }
 
 export async function verifySyncAuthPath() {
-  const session = await resolveSyncAuthSession()
+  const session = await resolveSyncAuthSession({ waitForToken: true, forceRefresh: true })
+  const profile = boundSyncProfile || {}
   const probe = supabase
     ? await supabase.from('erp_records').select('id').limit(1)
     : { data: null, error: { message: 'Supabase not configured', status: 0 } }
+  const selectStatus = getSyncErrorStatus(probe.error)
+  let upsertOk = null
+  let upsertStatus = 0
+  let upsertError = ''
+
+  if (supabase && session.hasSession && session.accessToken && isProfileSyncReady(profile)) {
+    const probeId = `sync-auth-probe-${profile.id || 'user'}`
+    const { error: upsertProbeError } = await supabase
+      .from('erp_records')
+      .upsert(
+        {
+          id: probeId,
+          scope: 'sync-auth-probe',
+          payload: { probe: true, at: new Date().toISOString() },
+          updated_at: new Date().toISOString(),
+          client_updated_at: new Date().toISOString(),
+          updated_by: session.authUserId || null,
+          substation_id: profile.substation_id || null,
+          owner_user_id: session.authUserId || null,
+          version: 1,
+          deleted: true,
+        },
+        { onConflict: 'id' },
+      )
+    upsertOk = !upsertProbeError
+    upsertStatus = getSyncErrorStatus(upsertProbeError)
+    upsertError = upsertProbeError?.message || ''
+  }
+
   return {
     session,
+    profileId: profile.id || '',
+    role: profile.role || '',
+    substationId: profile.substation_id || '',
     selectOk: !probe.error,
-    selectStatus: getSyncErrorStatus(probe.error),
+    selectStatus,
     selectError: probe.error?.message || '',
+    upsertOk,
+    upsertStatus,
+    upsertError,
   }
+}
+
+export async function stabilizeSyncForProfile(profile) {
+  if (!isProfileSyncReady(profile)) {
+    pauseSync(SYNC_PAUSE_REASONS.LOGIN_REQUIRED)
+    return false
+  }
+
+  bindSyncAuthContext({ profile })
+  const session = await resolveSyncAuthSession({ forceRefresh: true, waitForToken: true })
+  if (!session.hasSession || !session.accessToken) {
+    pauseSync(SYNC_PAUSE_REASONS.AUTH_SESSION_MISSING)
+    await logPreUpsertDiagnostics({ context: 'stabilize_sync_for_profile' })
+    return false
+  }
+
+  loginStabilized = true
+  clearSyncPause()
+  cloudSyncAvailable = null
+  cloudProbeAuthBackoffUntil = 0
+  cloudProbeAuthFailureCount = 0
+  auth401Latch = false
+  pendingAuthResume = true
+
+  if (isWebAppProfile()) {
+    const verify = await verifySyncAuthPath()
+    if (verify.selectStatus === 401 || verify.upsertStatus === 401) {
+      pauseSyncForAuth401({
+        status: verify.upsertStatus || verify.selectStatus,
+        message: verify.upsertError || verify.selectError || 'Unauthorized',
+      })
+      return false
+    }
+    if (verify.selectStatus === 403 || verify.upsertStatus === 403) {
+      pauseSync(SYNC_PAUSE_REASONS.AUTH_403, {
+        statusCode: verify.upsertStatus || verify.selectStatus,
+        message: verify.upsertError || verify.selectError || 'Forbidden',
+      })
+      return false
+    }
+  }
+
+  scheduleSync(120)
+  return true
 }
 
 export function handleSyncAuthEvent(event, options = {}) {
@@ -368,11 +491,25 @@ export function handleSyncAuthEvent(event, options = {}) {
     if (!syncAuthBound || !isProfileSyncReady(boundSyncProfile)) {
       return
     }
+
+    if (normalized === 'LOGIN_STABILIZED' || normalized === 'SIGNED_IN' || normalized === 'INITIAL_SESSION') {
+      void stabilizeSyncForProfile(boundSyncProfile)
+      return
+    }
+
     clearSyncPause({ keepAuth401Latch: false })
     cloudSyncAvailable = null
     cloudProbeAuthBackoffUntil = 0
     pendingAuthResume = true
-    scheduleSync(120)
+    void resolveSyncAuthSession({ forceRefresh: true, waitForToken: true }).then((session) => {
+      if (!session.hasSession || !session.accessToken) {
+        pauseSync(SYNC_PAUSE_REASONS.AUTH_SESSION_MISSING)
+        return
+      }
+      if (loginStabilized && !syncPaused) {
+        scheduleSync(120)
+      }
+    })
     return
   }
 
@@ -380,7 +517,7 @@ export function handleSyncAuthEvent(event, options = {}) {
     return
   }
 
-  if (pendingAuthResume && syncAuthBound && !syncPaused) {
+  if (pendingAuthResume && syncAuthBound && loginStabilized && !syncPaused) {
     scheduleSync(120)
   }
 }
@@ -575,7 +712,7 @@ async function applyUpsert(operation) {
     // Use DB server time ordering to avoid cross-device clock skew.
     updated_at: new Date().toISOString(),
     client_updated_at: operation.client_updated_at || operation.updated_at,
-    updated_by: operation.updated_by || null,
+    updated_by: operation.updated_by || authReady.session?.authUserId || null,
     device_id: operation.device_id || null,
     substation_id:
       payload.substationId ||
@@ -585,6 +722,7 @@ async function applyUpsert(operation) {
     owner_user_id:
       payload.ownerUserId ||
       payload.owner_user_id ||
+      authReady.session?.authUserId ||
       boundSyncProfile?.auth_user_id ||
       boundSyncProfile?.firebase_uid ||
       null,
@@ -638,10 +776,10 @@ function nextBackoffDelayMs(retryCount) {
 }
 
 export function scheduleSync(delayMs = 350) {
-  if (syncPaused && auth401Latch) {
+  if (syncPaused || auth401Latch) {
     return
   }
-  if (!syncAuthBound || !isProfileSyncReady(boundSyncProfile)) {
+  if (!loginStabilized || !syncAuthBound || !isProfileSyncReady(boundSyncProfile)) {
     return
   }
   if (syncTimer) {
@@ -657,7 +795,7 @@ export async function triggerSync() {
   if (!supabase || syncInFlight || !syncState.online) {
     return
   }
-  if (syncPaused && auth401Latch) {
+  if (syncPaused || auth401Latch || !loginStabilized) {
     await refreshCounters()
     emitSyncState()
     return
@@ -886,8 +1024,9 @@ export async function runManualSyncNow() {
 }
 
 export async function runForceSyncNow() {
-  const session = await resolveSyncAuthSession({ forceRefresh: true })
+  const session = await resolveSyncAuthSession({ forceRefresh: true, waitForToken: true })
   if (session.hasSession && syncAuthBound && isProfileSyncReady(boundSyncProfile)) {
+    loginStabilized = true
     clearSyncPause()
     auth401Latch = false
     cloudSyncAvailable = null
@@ -917,7 +1056,11 @@ export async function retryOutboxStatuses(statuses = ['failed', 'conflict', 'aut
 }
 
 export async function syncScope(scope) {
-  if (!supabase || !syncState.online) {
+  if (!supabase || !syncState.online || syncPaused || !loginStabilized) {
+    return
+  }
+  const authReady = await assertSyncAuthReady(`pull_scope:${scope}`)
+  if (!authReady.ok) {
     return
   }
   if (!(await ensureCloudSyncAvailability())) {
@@ -1019,7 +1162,7 @@ function onRealtimeErpRecord(payload) {
 }
 
 export function configureRealtimeSync({ profile, allowedSubstationIds = [], isMainAdmin = false } = {}) {
-  if (!supabase || !profile || !isProfileSyncReady(profile)) {
+  if (!supabase || !profile || !isProfileSyncReady(profile) || !loginStabilized) {
     clearRealtimeChannels()
     syncState.realtimePauseReason = profile ? SYNC_PAUSE_REASONS.LOGIN_REQUIRED : ''
     emitSyncState()
@@ -1090,7 +1233,7 @@ export async function initializeSyncEngine() {
     emitSyncState()
   })
   window.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && !syncPaused) {
+    if (document.visibilityState === 'visible' && !syncPaused && loginStabilized) {
       scheduleSync(80)
     }
   })

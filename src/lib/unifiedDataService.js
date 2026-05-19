@@ -48,6 +48,7 @@ import {
   validateBackupSnapshot,
   wrapBackupSnapshot,
 } from './backupRestore'
+import { isProfileSyncReady, stabilizeSyncForProfile } from './syncEngine'
 
 const MASTERS_SCOPE = 'masters'
 const SETTINGS_SCOPE = 'settings'
@@ -1339,6 +1340,9 @@ export async function importBackupSnapshot(snapshot, actor, options = {}) {
         },
         { mode: 'full' },
       )
+      if (actor && isProfileSyncReady(actor)) {
+        await stabilizeSyncForProfile(actor)
+      }
     } else {
       applyCanonicalDataToLocalStorage(incomingData, { mode })
     }

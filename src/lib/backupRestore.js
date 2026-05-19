@@ -3,6 +3,7 @@ import { getDeviceId } from './clientIdentity'
 import { APP_VERSION_NAME } from './appVersion'
 import { appName } from './runtimeConfig'
 import { getNowIso } from './storageAdapter'
+import { firebaseAuth } from './firebase'
 
 export const BACKUP_VERSION = '3'
 export const BACKUP_SCHEMA_VERSION = 'erp-records-v1'
@@ -404,7 +405,10 @@ function normalizeImportedRecordForSync(record, profile) {
   const normalized = { ...record }
   const substationId = String(profile?.substation_id || '').trim()
   const authUserId = String(
-    profile?.auth_user_id || profile?.firebase_uid || '',
+    firebaseAuth?.currentUser?.uid ||
+      profile?.auth_user_id ||
+      profile?.firebase_uid ||
+      '',
   ).trim()
 
   if (substationId) {

@@ -40,7 +40,7 @@ import {
 } from './indexedDb'
 import { getDeviceId } from './clientIdentity'
 import { supabase, supabaseConfigError } from './supabase'
-import { scheduleSync, syncScope, triggerSync } from './syncEngine'
+import { scheduleSync, syncScope } from './syncEngine'
 import { firebaseConfigError } from './firebase'
 import {
   canAccessSubstationForUser,
@@ -1118,7 +1118,7 @@ export async function localCreateSubstation(data, actor = null) {
 
   if (supabase && navigator.onLine && effectiveSubstationId) {
     try {
-      await triggerSync()
+      scheduleSync(100)
       const pendingOutbox = await idbListPendingOutbox(300)
       const stillPending = pendingOutbox.find(
         (item) =>
@@ -1337,19 +1337,16 @@ export async function localExportWorkspaceBackup() {
 
 export async function localImportWorkspaceBackup(snapshot, options = {}) {
   const { applyBackupDataToIdb, extractBackupPayload } = await import('./backupRestore')
-  const { bindSyncAuthContext, handleSyncAuthEvent, isProfileSyncReady } = await import('./syncEngine')
+  const { isProfileSyncReady, stabilizeSyncForProfile } = await import('./syncEngine')
   const data = extractBackupPayload(snapshot) || snapshot
   const sessionPayload = await fetchLocalSession()
   const profile = options.profile || sessionPayload?.profile || null
-  if (profile && isProfileSyncReady(profile)) {
-    bindSyncAuthContext({ profile })
-  }
   await applyBackupDataToIdb(data, {
     mode: options.mode === 'full' ? 'full' : 'merge',
     profile,
   })
   if (profile && isProfileSyncReady(profile)) {
-    handleSyncAuthEvent('LOGIN_STABILIZED', { profile })
+    await stabilizeSyncForProfile(profile)
   }
   return { ok: true }
 }
@@ -1429,14 +1426,7 @@ async function localSaveByScope(scope, data) {
   })
   await idbPutRecord(scope, record)
   await idbQueueUpsert(scope, record)
-  scheduleSync()
-  if (supabase && navigator.onLine) {
-    try {
-      await triggerSync()
-    } catch {
-      // Background retry already scheduled; avoid save-flow crash on transient sync errors.
-    }
-  }
+  scheduleSync(200)
   return { ...record.payload, id: record.id, updatedAt: record.updated_at, updated_at: record.updated_at }
 }
 
@@ -1444,14 +1434,7 @@ async function localDeleteByScope(scope, id) {
   const updatedAt = new Date().toISOString()
   await idbDeleteRecord(scope, id)
   await idbQueueDelete(scope, id, updatedAt, getDeviceId(), firebaseAuth?.currentUser?.uid || '')
-  scheduleSync()
-  if (supabase && navigator.onLine) {
-    try {
-      await triggerSync()
-    } catch {
-      // Background retry already scheduled; avoid delete-flow crash on transient sync errors.
-    }
-  }
+  scheduleSync(200)
 }
 
 async function ensureLegacyRecordCloudMirror(scope, records) {
