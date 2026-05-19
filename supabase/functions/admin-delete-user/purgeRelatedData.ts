@@ -39,6 +39,40 @@ function isMissingColumnError(error: { message?: string } | null | undefined) {
   return message.includes('column') && message.includes('does not exist')
 }
 
+function isUuid(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+      value.trim(),
+    )
+  )
+}
+
+function parentAdminUuidCandidates(target: {
+  firebase_uid?: string | null
+  auth_user_id?: string | null
+}) {
+  return [
+    ...new Set(
+      [String(target.auth_user_id || '').trim(), String(target.firebase_uid || '').trim()].filter(
+        isUuid,
+      ),
+    ),
+  ]
+}
+
+function isParentAdminUuidError(error: { message?: string } | null | undefined) {
+  const message = String(error?.message || '').toLowerCase()
+  return (
+    message.includes('invalid input syntax for type uuid') ||
+    message.includes('parent_admin_id') ||
+    message.includes('uuid')
+  )
+}
+
+const PARENT_ADMIN_SKIP_WARNING =
+  'Skipped parent_admin_id cleanup because target profile id is bigint and parent_admin_id is uuid'
+
 type DeleteResult = { count: number; warning?: string }
 
 async function deleteWhereIn(
@@ -149,19 +183,53 @@ async function deleteUserMappings(
   }
 }
 
-async function clearParentAdminReferences(admin: SupabaseClient, profileId: string) {
-  const { error } = await admin
-    .from('profiles')
-    .update({ parent_admin_id: null })
-    .eq('parent_admin_id', profileId)
-  if (error) {
-    const message = String(error.message || '').toLowerCase()
-    if (!message.includes('parent_admin_id')) {
-      throw new Error(`profiles.parent_admin_id: ${error.message}`)
+async function clearParentAdminReferences(
+  admin: SupabaseClient,
+  target: {
+    firebase_uid?: string | null
+    auth_user_id?: string | null
+  },
+  warnings: string[],
+) {
+  const parentAdminUuids = parentAdminUuidCandidates(target)
+  if (!parentAdminUuids.length) {
+    if (!warnings.includes(PARENT_ADMIN_SKIP_WARNING)) {
+      warnings.push(PARENT_ADMIN_SKIP_WARNING)
     }
     return 0
   }
-  return 1
+
+  try {
+    let cleared = 0
+    for (const parentAdminUuid of parentAdminUuids) {
+      const { error } = await admin
+        .from('profiles')
+        .update({ parent_admin_id: null })
+        .eq('parent_admin_id', parentAdminUuid)
+      if (error) {
+        if (isParentAdminUuidError(error)) {
+          const warnMsg = `Skipped parent_admin_id cleanup: ${error.message}`
+          if (!warnings.includes(warnMsg)) {
+            warnings.push(warnMsg)
+          }
+          continue
+        }
+        throw new Error(`profiles.parent_admin_id: ${error.message}`)
+      }
+      cleared += 1
+    }
+    return cleared
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (isParentAdminUuidError({ message })) {
+      const warnMsg = `Skipped parent_admin_id cleanup: ${message}`
+      if (!warnings.includes(warnMsg)) {
+        warnings.push(warnMsg)
+      }
+      return 0
+    }
+    throw error
+  }
 }
 
 async function countOtherActiveUsersOnSubstation(
@@ -265,7 +333,7 @@ export async function purgeUserRelatedData(
 
   await deleteErpRecordsForOwnerKeys(admin, ownerKeys, counts, warnings)
   await deleteUserMappings(admin, profileId, ownerKeys, counts, warnings)
-  counts.parent_admin_cleared = await clearParentAdminReferences(admin, profileId)
+  counts.parent_admin_cleared = await clearParentAdminReferences(admin, target, warnings)
   counts.substations_orphan_deleted = await deleteOrphanSubstationsForCreator(
     admin,
     target,
