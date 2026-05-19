@@ -17,8 +17,8 @@ import {
 } from 'firebase/auth'
 import { adminHardDeleteUser } from './adminDeleteUser'
 import {
-  assertNotAdminDeletedUser,
-  assertSignupNotAdminDeleted,
+  enforceLoginDeletedUserGate,
+  enforceSignupDeletedUserGate,
   ADMIN_DELETED_LOGIN_MESSAGE,
   PROFILE_MISSING_LOGIN_MESSAGE,
 } from './deletedUsers'
@@ -226,95 +226,40 @@ async function signOutFirebaseSession() {
   }
 }
 
+async function findExistingProfileForFirebaseLogin(user) {
+  const { data, error } = await getProfileByFirebaseUid(user.uid)
+  if (error) {
+    throw error
+  }
+  return data || null
+}
+
 async function resolveProfileForFirebaseLogin(user, options = {}) {
   if (!supabase || !user?.uid) {
     return null
   }
 
   const email = String(options.email || user.email || '').trim().toLowerCase()
-  const fullName = String(options.fullName || getFallbackFullName(user)).trim()
-  const role = String(options.role || 'normal_user').trim().toLowerCase()
-  const isActive = options.isActive === undefined ? true : Boolean(options.isActive)
 
-  await assertNotAdminDeletedUser(supabase, {
+  await enforceLoginDeletedUserGate(supabase, {
     email,
     firebaseUid: user.uid,
     authUserId: user.uid,
     username: options.username,
   })
 
-  const { data: uidProfile, error: uidProfileError } = await getProfileByFirebaseUid(user.uid)
-  if (uidProfileError) {
-    throw uidProfileError
+  const profile = await findExistingProfileForFirebaseLogin(user)
+  if (!profile) {
+    await signOutFirebaseSession()
+    throw new Error(PROFILE_MISSING_LOGIN_MESSAGE)
   }
 
-  if (uidProfile) {
-    if (isDeletedProfileRow(uidProfile)) {
-      await signOutFirebaseSession()
-      throw new Error(ADMIN_DELETED_LOGIN_MESSAGE)
-    }
-    return uidProfile
+  if (isDeletedProfileRow(profile)) {
+    await signOutFirebaseSession()
+    throw new Error(ADMIN_DELETED_LOGIN_MESSAGE)
   }
 
-  if (email) {
-    const { data: emailProfile, error: emailProfileError } = await getProfileByEmail(email)
-    if (emailProfileError) {
-      throw emailProfileError
-    }
-
-    if (emailProfile?.id) {
-      if (isDeletedProfileRow(emailProfile)) {
-        await signOutFirebaseSession()
-        throw new Error(ADMIN_DELETED_LOGIN_MESSAGE)
-      }
-
-      const patch = {
-        firebase_uid: user.uid,
-        auth_user_id: user.uid,
-        full_name: emailProfile.full_name || fullName,
-        role: emailProfile.role || role,
-        is_active: emailProfile.is_active ?? isActive,
-      }
-      let { data: updatedByEmail, error: updateError } = await supabase
-        .from('profiles')
-        .update(patch)
-        .eq('id', emailProfile.id)
-        .select('*')
-        .single()
-      if (isBigintTypeMismatch(updateError)) {
-        logColumnTypeMismatch('profiles.update(auth_user_id)', updateError, {
-          profileId: emailProfile.id,
-        })
-        const fallbackPatch = { ...patch }
-        delete fallbackPatch.auth_user_id
-        const fallback = await supabase
-          .from('profiles')
-          .update(fallbackPatch)
-          .eq('id', emailProfile.id)
-          .select('*')
-          .single()
-        updatedByEmail = fallback.data
-        updateError = fallback.error
-      }
-      if (updateError) {
-        throw updateError
-      }
-      if (isDeletedProfileRow(updatedByEmail)) {
-        await signOutFirebaseSession()
-        throw new Error(ADMIN_DELETED_LOGIN_MESSAGE)
-      }
-      return updatedByEmail
-    }
-  }
-
-  await assertNotAdminDeletedUser(supabase, {
-    email,
-    firebaseUid: user.uid,
-    authUserId: user.uid,
-    username: options.username,
-  })
-  await signOutFirebaseSession()
-  throw new Error(PROFILE_MISSING_LOGIN_MESSAGE)
+  return profile
 }
 
 async function applySubstationAdminSessionRepair(profile) {
@@ -378,7 +323,7 @@ export async function localSignIn(credentials) {
     email = matchedProfile.email
   }
 
-  await assertNotAdminDeletedUser(supabase, {
+  await enforceLoginDeletedUserGate(supabase, {
     email: email.toLowerCase(),
     username: loginUsername,
   })
@@ -441,7 +386,7 @@ export async function localSignUp(payload) {
     throw new Error('Public signup madhye fakta Substation Admin role allowed aahe.')
   }
 
-  await assertSignupNotAdminDeleted(supabase, { email, username })
+  await enforceSignupDeletedUserGate(supabase, { email, username })
 
   const signInMethods = await fetchSignInMethodsForEmail(firebaseAuth, email)
   if (Array.isArray(signInMethods) && signInMethods.length > 0) {
@@ -734,7 +679,7 @@ export async function localCreateUser(data, actor = null) {
     throw new Error('Password kamit kami 8 characters cha hava.')
   }
 
-  await assertSignupNotAdminDeleted(supabase, {
+  await enforceSignupDeletedUserGate(supabase, {
     email,
     username,
   })

@@ -30,6 +30,12 @@ import { supabase, supabaseConfigError } from './supabase'
 import { scheduleSync, syncScope, triggerSync } from './syncEngine'
 import { firebaseConfigError } from './firebase'
 import { isDeletedProfile } from './accountDeletion'
+import {
+  enforceLoginDeletedUserGate,
+  enforceSignupDeletedUserGate,
+  ADMIN_DELETED_LOGIN_MESSAGE,
+  PROFILE_MISSING_LOGIN_MESSAGE,
+} from './deletedUsers'
 import { normalizeAccessRole } from './substationAccess'
 import {
   assignProfileSubstation,
@@ -163,77 +169,46 @@ function getFallbackFullName(user) {
   return raw.split('@')[0] || 'User'
 }
 
-async function ensureProfileForFirebaseUser(user, options = {}) {
+async function signOutFirebaseSession() {
+  if (firebaseAuth?.currentUser) {
+    await signOut(firebaseAuth)
+  }
+}
+
+async function findExistingProfileForFirebaseLogin(user) {
+  const { data, error } = await getProfileByFirebaseUid(user.uid)
+  if (error) {
+    throw error
+  }
+  return data || null
+}
+
+async function resolveProfileForFirebaseLogin(user, options = {}) {
   if (!supabase || !user?.uid) {
     return null
   }
 
   const email = String(options.email || user.email || '').trim().toLowerCase()
-  const fullName = String(options.fullName || getFallbackFullName(user)).trim()
-  const role = String(options.role || 'normal_user').trim().toLowerCase()
-  const isActive = options.isActive === undefined ? true : Boolean(options.isActive)
 
-  const { data: uidProfile, error: uidProfileError } = await getProfileByFirebaseUid(user.uid)
-  if (uidProfileError) {
-    throw uidProfileError
-  }
-
-  if (uidProfile) {
-    if (isDeletedProfile(uidProfile)) {
-      throw new Error('Ha account delete zala aahe. Login permit nahi.')
-    }
-    return uidProfile
-  }
-
-  if (email) {
-    const { data: emailProfile, error: emailProfileError } = await getProfileByEmail(email)
-    if (emailProfileError) {
-      throw emailProfileError
-    }
-
-    if (emailProfile?.id) {
-      const patch = {
-        firebase_uid: user.uid,
-        auth_user_id: user.uid,
-        full_name: emailProfile.full_name || fullName,
-        role: emailProfile.role || role,
-        is_active: emailProfile.is_active ?? isActive,
-      }
-      const { data: updatedByEmail, error: updateError } = await supabase
-        .from('profiles')
-        .update(patch)
-        .eq('id', emailProfile.id)
-        .select('*')
-        .single()
-      if (updateError) {
-        throw updateError
-      }
-      if (isDeletedProfile(updatedByEmail)) {
-        throw new Error('Ha account delete zala aahe. Login permit nahi.')
-      }
-      return updatedByEmail
-    }
-  }
-
-  const insertRow = {
+  await enforceLoginDeletedUserGate(supabase, {
     email,
-    firebase_uid: user.uid,
-    auth_user_id: user.uid,
-    full_name: fullName,
-    role,
-    is_active: isActive,
-  }
-  const { data: inserted, error: insertError } = await supabase
-    .from('profiles')
-    .insert(insertRow)
-    .select('*')
-    .single()
+    firebaseUid: user.uid,
+    authUserId: user.uid,
+    username: options.username,
+  })
 
-  if (insertError) {
-    throw insertError
+  const profile = await findExistingProfileForFirebaseLogin(user)
+  if (!profile) {
+    await signOutFirebaseSession()
+    throw new Error(PROFILE_MISSING_LOGIN_MESSAGE)
   }
 
-  return inserted
+  if (isDeletedProfile(profile)) {
+    await signOutFirebaseSession()
+    throw new Error(ADMIN_DELETED_LOGIN_MESSAGE)
+  }
+
+  return profile
 }
 
 async function applySubstationAdminSessionRepair(profile) {
@@ -252,12 +227,17 @@ export async function fetchLocalSession() {
   if (!firebaseAuth?.currentUser || !supabase) {
     return { session: null, profile: null }
   }
-  const token = await getAuthToken()
-  let profile = await ensureProfileForFirebaseUser(firebaseAuth.currentUser)
-  profile = await applySubstationAdminSessionRepair(profile)
-  return {
-    session: { token, user: firebaseAuth.currentUser },
-    profile: profile || null,
+  try {
+    const token = await getAuthToken()
+    let profile = await resolveProfileForFirebaseLogin(firebaseAuth.currentUser)
+    profile = await applySubstationAdminSessionRepair(profile)
+    return {
+      session: { token, user: firebaseAuth.currentUser },
+      profile: profile || null,
+    }
+  } catch {
+    await signOutFirebaseSession()
+    return { session: null, profile: null }
   }
 }
 
@@ -272,7 +252,9 @@ export async function localSignIn(credentials) {
   }
 
   let email = identifier
+  let loginUsername = ''
   if (!identifier.includes('@')) {
+    loginUsername = identifier.toLowerCase()
     const { data: matchedProfile, error: lookupError } = await supabase
       .from('profiles')
       .select('email')
@@ -290,6 +272,11 @@ export async function localSignIn(credentials) {
     email = matchedProfile.email
   }
 
+  await enforceLoginDeletedUserGate(supabase, {
+    email: email.toLowerCase(),
+    username: loginUsername,
+  })
+
   const result = await signInWithEmailAndPassword(firebaseAuth, email, credentials.password)
   await reload(result.user)
   if (!result.user.emailVerified) {
@@ -297,7 +284,10 @@ export async function localSignIn(credentials) {
     throw new Error('Email verify kara. Login purvi verification required aahe.')
   }
   const token = await result.user.getIdToken()
-  const profile = await ensureProfileForFirebaseUser(result.user, { emailVerified: true })
+  const profile = await resolveProfileForFirebaseLogin(result.user, {
+    emailVerified: true,
+    username: loginUsername,
+  })
   if (profile && isMonthlyExpired(profile)) {
     await supabase
       .from('profiles')
@@ -341,6 +331,9 @@ export async function localSignUp(payload) {
   if (!allowedRoles.includes(requestedRole)) {
     throw new Error('Public signup madhye fakta Substation Admin role allowed aahe.')
   }
+
+  const username = String(payload?.username || '').trim().toLowerCase()
+  await enforceSignupDeletedUserGate(supabase, { email, username })
 
   const signInMethods = await fetchSignInMethodsForEmail(firebaseAuth, email)
   if (Array.isArray(signInMethods) && signInMethods.length > 0) {

@@ -1,5 +1,5 @@
 /** Shipped build marker — bump when deploying user-create / substation fixes. */
-export const BUILD_COMMIT = 'admin-deleted-user-login-block-tombstone-fix'
+export const BUILD_COMMIT = 'no-auto-profile-create-on-login-fix'
 
 export const BUILD_MARKER = `Build commit: ${BUILD_COMMIT}`
 

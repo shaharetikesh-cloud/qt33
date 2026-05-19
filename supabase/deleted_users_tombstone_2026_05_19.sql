@@ -30,6 +30,9 @@ CREATE POLICY deleted_users_read_check
 GRANT SELECT ON public.deleted_users TO anon, authenticated;
 GRANT ALL ON public.deleted_users TO service_role;
 
+-- Re-apply if login tombstone checks return empty due to grants:
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+
 -- Manual repair example (run only when needed):
 -- INSERT INTO public.deleted_users (email, username, firebase_uid, auth_user_id, deleted_profile_id, delete_reason)
 -- VALUES (
