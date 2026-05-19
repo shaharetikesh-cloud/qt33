@@ -33,7 +33,13 @@ import {
 import { supabase, supabaseConfigError } from '../lib/supabase'
 import { firebaseAuth } from '../lib/firebase'
 import { setSupabaseAccessTokenProvider } from '../lib/supabase'
-import { onAuthStateChanged } from 'firebase/auth'
+import { onAuthStateChanged, onIdTokenChanged } from 'firebase/auth'
+import {
+  bindSyncAuthContext,
+  handleSyncAuthEvent,
+  isProfileSyncReady,
+  stopSyncEngine,
+} from '../lib/syncEngine'
 import {
   clearUserLocalData,
   deleteMyAccount as runDeleteMyAccount,
@@ -90,6 +96,15 @@ export function AuthProvider({ children }) {
     setSession(payload?.session ?? null)
     setProfile(payload?.profile ?? null)
 
+    if (isLocalSqlMode) {
+      if (payload?.profile && isProfileSyncReady(payload.profile)) {
+        bindSyncAuthContext({ profile: payload.profile })
+        handleSyncAuthEvent('LOGIN_STABILIZED', { profile: payload.profile })
+      } else if (!payload?.profile) {
+        stopSyncEngine()
+      }
+    }
+
     if (payload?.session && !payload?.profile) {
       setProfileError('Profile load zala nahi.')
       return
@@ -138,6 +153,10 @@ export function AuthProvider({ children }) {
 
     setProfile(profile)
     setProfileError(null)
+    if (isLocalSqlMode && isProfileSyncReady(profile)) {
+      bindSyncAuthContext({ profile })
+      handleSyncAuthEvent('LOGIN_STABILIZED', { profile })
+    }
     return profile
   }, [])
 
@@ -153,12 +172,20 @@ export function AuthProvider({ children }) {
         setRecoveryMode(false)
         setProfile(null)
         setProfileError(supabaseConfigError)
+        if (isLocalSqlMode) {
+          stopSyncEngine()
+        } else {
+          handleSyncAuthEvent('SIGNED_OUT')
+        }
         return
       }
 
-      await loadSupabaseProfile(nextSession.user.id, {
+      const loadedProfile = await loadSupabaseProfile(nextSession.user.id, {
         email: nextSession.user.email || '',
       })
+      if (loadedProfile && isProfileSyncReady(loadedProfile)) {
+        handleSyncAuthEvent(event || 'SIGNED_IN', { profile: loadedProfile })
+      }
     },
     [loadSupabaseProfile],
   )
@@ -206,21 +233,31 @@ export function AuthProvider({ children }) {
     if (isLocalSqlMode) {
       const runLocalBootstrap = async () => {
         try {
+          if (!firebaseAuth?.currentUser) {
+            stopSyncEngine()
+            applyAuthPayload({ session: null, profile: null })
+            return
+          }
           await bootstrapLocalSession()
         } catch (error) {
           if (!alive) {
             return
           }
+          stopSyncEngine()
           setSession(null)
           setProfile(null)
           setProfileError(error?.message || 'Session validate hou shakla nahi.')
         }
       }
       let initialAuthResolved = false
-      const unsubscribe = firebaseAuth
-        ? onAuthStateChanged(firebaseAuth, () => {
+      const unsubscribeAuth = firebaseAuth
+        ? onAuthStateChanged(firebaseAuth, (user) => {
             if (!alive) {
               return
+            }
+            if (!user) {
+              stopSyncEngine()
+              handleSyncAuthEvent('SIGNED_OUT')
             }
             void runLocalBootstrap().finally(() => {
               if (alive && !initialAuthResolved) {
@@ -230,6 +267,14 @@ export function AuthProvider({ children }) {
             })
           })
         : () => {}
+      const unsubscribeToken = firebaseAuth
+        ? onIdTokenChanged(firebaseAuth, (user) => {
+            if (!alive || !user) {
+              return
+            }
+            handleSyncAuthEvent('TOKEN_REFRESHED')
+          })
+        : () => {}
 
       if (!firebaseAuth) {
         setLoading(false)
@@ -237,7 +282,8 @@ export function AuthProvider({ children }) {
 
       return () => {
         alive = false
-        unsubscribe()
+        unsubscribeAuth()
+        unsubscribeToken()
       }
     }
 
@@ -326,6 +372,10 @@ export function AuthProvider({ children }) {
         }
         applyAuthPayload(payload)
         setRecoveryMode(false)
+        if (payload?.profile && isProfileSyncReady(payload.profile)) {
+          bindSyncAuthContext({ profile: payload.profile })
+          handleSyncAuthEvent('SIGNED_IN', { profile: payload.profile })
+        }
         return payload
       }
 
@@ -542,6 +592,8 @@ export function AuthProvider({ children }) {
         setSession(null)
         setProfile(null)
         setProfileError(null)
+        stopSyncEngine()
+        handleSyncAuthEvent('SIGNED_OUT')
         return
       }
 

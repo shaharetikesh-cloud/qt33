@@ -68,8 +68,13 @@ export const supabase =
         fetch: async (url, options = {}) => {
           const token = await getSupabaseAccessToken()
           const headers = new Headers(options.headers || {})
-          if (token && !headers.has('x-firebase-auth')) {
-            headers.set('x-firebase-auth', token)
+          if (token) {
+            if (!headers.has('Authorization')) {
+              headers.set('Authorization', `Bearer ${token}`)
+            }
+            if (!headers.has('x-firebase-auth')) {
+              headers.set('x-firebase-auth', token)
+            }
           }
           return fetch(url, { ...options, headers })
         },

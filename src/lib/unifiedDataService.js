@@ -1323,7 +1323,7 @@ export async function importBackupSnapshot(snapshot, actor, options = {}) {
       const currentData = await collectIdbBackupData()
       const resolvedData =
         mode === 'merge' ? mergeBackupData(currentData, incomingData) : incomingData
-      await applyBackupDataToIdb(resolvedData, { mode })
+      await applyBackupDataToIdb(resolvedData, { mode, profile: actor })
       await loadWorkspaceConfiguration(actor)
       const referenceData = await loadReferenceData(actor)
       applyCanonicalDataToLocalStorage(

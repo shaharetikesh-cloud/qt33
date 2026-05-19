@@ -400,17 +400,46 @@ export function mergeBackupData(current = {}, incoming = {}) {
   })
 }
 
-function toIdbRecord(scope, record) {
-  const updatedAt = record.updated_at || record.updatedAt || getNowIso()
+function normalizeImportedRecordForSync(record, profile) {
+  const normalized = { ...record }
+  const substationId = String(profile?.substation_id || '').trim()
+  const authUserId = String(
+    profile?.auth_user_id || profile?.firebase_uid || '',
+  ).trim()
+
+  if (substationId) {
+    normalized.substationId = substationId
+    normalized.substation_id = substationId
+  }
+
+  if (authUserId) {
+    normalized.ownerUserId = normalized.ownerUserId || authUserId
+    normalized.owner_user_id = normalized.owner_user_id || authUserId
+    normalized.updated_by = normalized.updated_by || authUserId
+    normalized.updatedBy = normalized.updatedBy || authUserId
+  }
+
+  normalized.sync_status = 'pending'
+  normalized.deleted_at = null
+  normalized.deletedAt = null
+  return normalized
+}
+
+function toIdbRecord(scope, record, profile = null) {
+  const scopedRecord = profile ? normalizeImportedRecordForSync(record, profile) : record
+  const updatedAt = scopedRecord.updated_at || scopedRecord.updatedAt || getNowIso()
+  const authUserId = String(
+    profile?.auth_user_id || profile?.firebase_uid || scopedRecord.updated_by || '',
+  ).trim()
   return {
-    id: recordKey(record) || crypto.randomUUID(),
+    id: recordKey(scopedRecord) || crypto.randomUUID(),
     scope,
-    payload: { ...record },
+    payload: { ...scopedRecord },
     sync_status: 'pending',
     updated_at: updatedAt,
     client_updated_at: updatedAt,
-    device_id: record.device_id || getDeviceId(),
-    updated_by: record.updated_by || '',
+    device_id: scopedRecord.device_id || getDeviceId(),
+    updated_by: authUserId || scopedRecord.updated_by || '',
     operation_type: 'update',
   }
 }
@@ -441,7 +470,7 @@ async function listActiveScopeIds(scope) {
   return rows.filter((row) => !row.deleted).map((row) => row.id).filter(Boolean)
 }
 
-async function replaceScopeRecords(scope, records = [], { merge = false } = {}) {
+async function replaceScopeRecords(scope, records = [], { merge = false, profile = null } = {}) {
   const incoming = Array.isArray(records) ? records : []
   if (!merge) {
     const existingIds = await listActiveScopeIds(scope)
@@ -451,43 +480,46 @@ async function replaceScopeRecords(scope, records = [], { merge = false } = {}) 
   }
 
   for (const record of incoming) {
-    const idbRow = toIdbRecord(scope, record)
+    const idbRow = toIdbRecord(scope, record, profile)
     await idbPutRecord(scope, idbRow)
     await idbQueueUpsert(scope, idbRow)
   }
 }
 
-async function applyMastersToIdb(masters = {}, { merge = false } = {}) {
+async function applyMastersToIdb(masters = {}, { merge = false, profile = null } = {}) {
   if (!merge) {
     await replaceScopeRecords('workspace-masters', [{
       id: 'default-masters',
       ...masters,
-    }])
+    }], { profile })
   } else {
     const existingRows = await idbListRecords('workspace-masters')
     const existing = existingRows[0]?.payload || {}
     const merged = mergeMasterCollections(existing, masters)
-    await replaceScopeRecords('workspace-masters', [{ id: 'default-masters', ...merged }], { merge: true })
+    await replaceScopeRecords('workspace-masters', [{ id: 'default-masters', ...merged }], {
+      merge: true,
+      profile,
+    })
   }
 
   for (const [type, scope] of Object.entries(MASTER_TYPE_TO_SCOPE)) {
-    await replaceScopeRecords(scope, masters[type] || [], { merge })
+    await replaceScopeRecords(scope, masters[type] || [], { merge, profile })
   }
 }
 
-export async function applyBackupDataToIdb(data, { mode = 'merge' } = {}) {
+export async function applyBackupDataToIdb(data, { mode = 'merge', profile = null } = {}) {
   const canonical = buildCanonicalBackupData(data)
   const merge = mode === 'merge'
 
-  await applyMastersToIdb(canonical.masters, { merge })
+  await applyMastersToIdb(canonical.masters, { merge, profile })
   await replaceScopeRecords(
     'workspace-settings',
     [{ id: 'default-settings', ...canonical.settings }],
-    { merge },
+    { merge, profile },
   )
 
   for (const [dataKey, scope] of Object.entries(DATA_KEY_TO_IDB_SCOPE)) {
-    await replaceScopeRecords(scope, canonical[dataKey] || [], { merge })
+    await replaceScopeRecords(scope, canonical[dataKey] || [], { merge, profile })
   }
 
   return canonical

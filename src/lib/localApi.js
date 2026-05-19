@@ -1337,9 +1337,20 @@ export async function localExportWorkspaceBackup() {
 
 export async function localImportWorkspaceBackup(snapshot, options = {}) {
   const { applyBackupDataToIdb, extractBackupPayload } = await import('./backupRestore')
+  const { bindSyncAuthContext, handleSyncAuthEvent, isProfileSyncReady } = await import('./syncEngine')
   const data = extractBackupPayload(snapshot) || snapshot
-  await applyBackupDataToIdb(data, { mode: options.mode === 'full' ? 'full' : 'merge' })
-  await triggerSync()
+  const sessionPayload = await fetchLocalSession()
+  const profile = options.profile || sessionPayload?.profile || null
+  if (profile && isProfileSyncReady(profile)) {
+    bindSyncAuthContext({ profile })
+  }
+  await applyBackupDataToIdb(data, {
+    mode: options.mode === 'full' ? 'full' : 'merge',
+    profile,
+  })
+  if (profile && isProfileSyncReady(profile)) {
+    handleSyncAuthEvent('LOGIN_STABILIZED', { profile })
+  }
   return { ok: true }
 }
 

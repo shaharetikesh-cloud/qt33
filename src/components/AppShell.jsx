@@ -40,6 +40,8 @@ import { isOfflineLocalSingleUserProfile } from '../lib/runtimeConfig'
 import { isGlobalAdminRole } from '../lib/rbac'
 import {
   configureRealtimeSync,
+  isProfileSyncReady,
+  isSyncEnginePaused,
   runForceSyncNow,
   runManualSyncNow,
   subscribeSyncState,
@@ -139,6 +141,10 @@ export default function AppShell() {
     runPushed: 0,
     health: 'healthy',
     realtimeConnected: false,
+    pauseMessage: '',
+    pauseReason: '',
+    lastAuthStatusCode: 0,
+    realtimePauseReason: '',
   })
   const [manualSyncBusy, setManualSyncBusy] = useState(false)
   const [manualSyncNote, setManualSyncNote] = useState('')
@@ -161,18 +167,35 @@ export default function AppShell() {
   const brandSubtitle = 'Substation DLR & Reports'
   const syncHealthLabel =
     syncState.health === 'auth_error'
-      ? 'Health: Auth Error'
+      ? syncState.lastAuthStatusCode === 403
+        ? `Health: RLS ${syncState.lastAuthStatusCode}`
+        : syncState.lastAuthStatusCode === 401
+          ? `Health: Auth ${syncState.lastAuthStatusCode}`
+          : syncState.pauseReason
+            ? `Health: ${syncState.pauseReason}`
+            : 'Health: Auth Error'
       : syncState.health === 'degraded'
       ? 'Health: Degraded'
       : syncState.health === 'pending'
-        ? 'Health: Pending'
-        : 'Health: Live'
+        ? syncState.syncing
+          ? 'Health: Syncing'
+          : 'Health: Pending'
+        : 'Health: OK'
   const hasGlobalAdminAccess = useMemo(
     () => isGlobalAdminRole(profile?.role),
     [profile?.role],
   )
-  const rtStatusLabel =
-    hasGlobalAdminAccess || syncState.realtimeConnected ? 'RT On' : 'RT Off'
+  const rtStatusLabel = hasGlobalAdminAccess
+    ? syncState.realtimeConnected
+      ? 'RT On'
+      : syncState.realtimePauseReason
+        ? `RT Off (${syncState.realtimePauseReason})`
+        : 'RT Off'
+    : syncState.realtimeConnected
+      ? 'RT On'
+      : syncState.realtimePauseReason
+        ? `RT Off (${syncState.realtimePauseReason})`
+        : 'RT Off'
 
   const workspaceRouteKey = useMemo(
     () => getWorkspaceRouteKey(location.pathname, useLauncherHomeLayout),
@@ -257,12 +280,23 @@ export default function AppShell() {
         runPushed: state.runPushed || 0,
         health: state.health || 'healthy',
         realtimeConnected: Boolean(state.realtimeConnected),
+        pauseMessage: state.pauseMessage || '',
+        pauseReason: state.pauseReason || '',
+        lastAuthStatusCode: state.lastAuthStatusCode || 0,
+        realtimePauseReason: state.realtimePauseReason || '',
       })
+      if (state.pauseMessage) {
+        setManualSyncNote(state.pauseMessage)
+      }
     })
   }, [])
 
   useEffect(() => {
     if (isOfflineLocalSingleUserProfile) {
+      return () => {}
+    }
+    if (!isProfileSyncReady(profile) || authBusy || !session) {
+      configureRealtimeSync({ profile: null, allowedSubstationIds: [], isMainAdmin: false })
       return () => {}
     }
     const allowedSubstationIds = (substations || []).map((item) => item.id).filter(Boolean)
@@ -271,7 +305,7 @@ export default function AppShell() {
       allowedSubstationIds,
       isMainAdmin: hasGlobalAdminAccess,
     })
-  }, [hasGlobalAdminAccess, profile, substations])
+  }, [authBusy, hasGlobalAdminAccess, profile, session, substations])
 
   useEffect(() => {
     if (isOfflineLocalSingleUserProfile) {
@@ -281,10 +315,16 @@ export default function AppShell() {
     let periodicSyncTimer = null
 
     function scheduleForegroundSync() {
+      if (isSyncEnginePaused()) {
+        return
+      }
       if (syncDebounceTimer) {
         window.clearTimeout(syncDebounceTimer)
       }
       syncDebounceTimer = window.setTimeout(() => {
+        if (!isProfileSyncReady(profile) || isSyncEnginePaused()) {
+          return
+        }
         void runManualSyncNow().catch(() => {})
       }, 250)
     }
@@ -317,7 +357,7 @@ export default function AppShell() {
         window.clearTimeout(syncDebounceTimer)
       }
     }
-  }, [])
+  }, [profile])
 
   async function handleManualSync() {
     if (manualSyncBusy || syncState.syncing) {
