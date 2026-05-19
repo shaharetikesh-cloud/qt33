@@ -1,27 +1,3 @@
-# Legacy .html URLs → static mirrors (avoid Cloudflare pretty-url /about.html ↔ /about loops)
-/about.html                 /about-mirror.html              200
-/privacy-policy.html        /privacy-policy-mirror.html     200
-
-# SPA clean routes (must win over static *.html pretty-url mapping)
-/about                      /index.html                     200
-/privacy-policy             /index.html                     200
-/privacy                    /index.html                     200
-/login                      /index.html                     200
-/delete-account             /index.html                     200
-/terms                      /index.html                     200
-/contact                    /index.html                     200
-/faq                        /index.html                     200
-/features                   /index.html                     200
-/how-it-works               /index.html                     200
-/operator-guide             /index.html                     200
-/reports-guide              /index.html                     200
-/dlr-guide                  /index.html                     200
-/app                        /index.html                     200
-/app/*                      /index.html                     200
-
-# Direct static mirror files (no clean-path alias)
-/about-mirror.html          /about-mirror.html              200
-/privacy-policy-mirror.html /privacy-policy-mirror.html   200
-
-# Fallback
-/*                          /index.html                     200
+/about.html /about-mirror.html 200
+/privacy-policy.html /privacy-policy-mirror.html 200
+/* /index.html 200
