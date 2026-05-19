@@ -27,6 +27,7 @@ import {
   repairPendingImportOwnership,
   resolveSubstationNameForProfile,
 } from './importOwnershipRepair'
+import { normalizeAccessRole } from './substationAccess'
 
 const listeners = new Set()
 let syncInFlight = false
@@ -638,16 +639,26 @@ export async function verifySyncAuthPath() {
   }
 }
 
+function logStabilizePhase(phase, detail = {}) {
+  console.info('[sync:stabilize:phase]', { phase, ...detail })
+}
+
 export async function stabilizeSyncForProfile(profile) {
   try {
+    logStabilizePhase('auth')
     if (!isProfileSyncReady(profile)) {
       pauseSync(SYNC_PAUSE_REASONS.LOGIN_REQUIRED)
       return false
     }
 
     bindSyncAuthContext({ profile })
-    const substationName = await resolveSubstationNameForProfile(profile)
-    await repairPendingImportOwnership(profile, { substationName })
+    const role = normalizeAccessRole(profile?.role)
+    if (role !== 'super_admin') {
+      logStabilizePhase('bootstrap', { step: 'ownership-repair' })
+      const substationName = await resolveSubstationNameForProfile(profile)
+      await repairPendingImportOwnership(profile, { substationName })
+    }
+
     const session = await safeGetSyncAuthState({ forceRefresh: true, waitForToken: true })
     if (session.clientModeError) {
       pauseSyncForAuthBlock(
@@ -664,8 +675,21 @@ export async function stabilizeSyncForProfile(profile) {
 
     loginStabilized = true
 
-    const { bootstrapCloudWorkspaceForProfile } = await import('./cloudBootstrap')
-    await bootstrapCloudWorkspaceForProfile(profile, { force: false })
+    logStabilizePhase('bootstrap', { role })
+    try {
+      const cloudBootstrap = await import('./cloudBootstrap')
+      const bootstrapFn = cloudBootstrap?.bootstrapCloudWorkspaceForProfile
+      if (typeof bootstrapFn !== 'function') {
+        throw new TypeError('bootstrapCloudWorkspaceForProfile is not a function')
+      }
+      await bootstrapFn(profile, { force: false })
+    } catch (bootstrapError) {
+      console.warn('[sync:stabilize:phase]', {
+        phase: 'bootstrap',
+        failed: true,
+        message: bootstrapError instanceof Error ? bootstrapError.message : String(bootstrapError),
+      })
+    }
 
     clearSyncPause()
     cloudSyncAvailable = null
@@ -674,24 +698,34 @@ export async function stabilizeSyncForProfile(profile) {
     auth401Latch = false
     pendingAuthResume = true
 
-    if (isWebAppProfile()) {
-      const verify = await verifySyncAuthPath()
-      if (verify.selectStatus === 401 || verify.upsertStatus === 401) {
-        pauseSyncForAuth401({
-          status: verify.upsertStatus || verify.selectStatus,
-          message: verify.upsertError || verify.selectError || 'Unauthorized',
-        })
-        return false
+    logStabilizePhase('verify')
+    try {
+      if (isWebAppProfile()) {
+        const verify = await verifySyncAuthPath()
+        if (verify.selectStatus === 401 || verify.upsertStatus === 401) {
+          pauseSyncForAuth401({
+            status: verify.upsertStatus || verify.selectStatus,
+            message: verify.upsertError || verify.selectError || 'Unauthorized',
+          })
+          return false
+        }
+        if (verify.selectStatus === 403 || verify.upsertStatus === 403) {
+          pauseSyncForAuthBlock(SYNC_PAUSE_REASONS.RLS_403, {
+            status: verify.upsertStatus || verify.selectStatus,
+            message: verify.upsertError || verify.selectError || 'Forbidden',
+          })
+          return false
+        }
       }
-      if (verify.selectStatus === 403 || verify.upsertStatus === 403) {
-        pauseSyncForAuthBlock(SYNC_PAUSE_REASONS.RLS_403, {
-          status: verify.upsertStatus || verify.selectStatus,
-          message: verify.upsertError || verify.selectError || 'Forbidden',
-        })
-        return false
-      }
+    } catch (verifyError) {
+      console.warn('[sync:stabilize:phase]', {
+        phase: 'verify',
+        failed: true,
+        message: verifyError instanceof Error ? verifyError.message : String(verifyError),
+      })
     }
 
+    logStabilizePhase('schedule')
     scheduleSync(120)
     return true
   } catch (error) {

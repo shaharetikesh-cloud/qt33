@@ -10,60 +10,7 @@ import { getNowIso } from './storageAdapter'
 const BOOTSTRAP_CURSOR_FALLBACK = '1970-01-01T00:00:00.000Z'
 const BOOTSTRAP_PAGE_SIZE = 300
 
-const GLOBAL_PULL_SCOPES = [
-  'attendance-sheets',
-  'dlr-records',
-  'feedback',
-  'notices',
-  'report-snapshots',
-  'employees',
-  'user-substation-mappings',
-  'workspace-masters',
-  'workspace-settings',
-  'masters:motion',
-  'masters:motion',
-  'masters:motion',
-  'masters:motion',
-  'masters:motion',
-  'masters:motion',
-  'masters:divisions',
-  'masters:feeders',
-  'masters:batterySets',
-  'masters:transformers',
-  'substations',
-  'audit-events',
-  'asset-master',
-  'asset-history',
-]
-
-function uniqueScopes() {
-  return [
-    'attendance-sheets',
-    'dlr-records',
-    'feedback',
-    'notices',
-    'report-snapshots',
-    'employees',
-    'user-substation-mappings',
-    'workspace-masters',
-    'workspace-settings',
-    'masters:motion',
-    'masters:motion',
-    'masters:motion',
-    'masters:motion',
-    'masters:motion',
-    'masters:divisions',
-    'masters:feeders',
-    'masters:batterySets',
-    'masters:transformers',
-    'substations',
-    'audit-events',
-    'asset-master',
-    'asset-history',
-  ]
-}
-
-function mapPublicSubstationRow(row, profile) {
+function mapPublicSubstationRow(row, profile = null) {
   if (!row?.id) {
     return null
   }
@@ -77,12 +24,10 @@ function mapPublicSubstationRow(row, profile) {
     location: row.location || '',
     substation_id: row.id,
     substationId: row.id,
-    created_by_profile_id: profileId,
-    createdByProfileId: profileId,
-    created_by_auth_user_id: authUserId,
-    createdByAuthUserId: authUserId,
-    owner_profile_id: profileId,
-    ownerProfileId: profileId,
+    created_by_profile_id: row.created_by_profile_id || profileId,
+    createdByProfileId: row.created_by_profile_id || profileId,
+    created_by_auth_user_id: row.created_by_auth_user_id || authUserId,
+    createdByAuthUserId: row.created_by_auth_user_id || authUserId,
     updated_at: row.updated_at || getNowIso(),
     updatedAt: row.updated_at || getNowIso(),
   }
@@ -91,6 +36,26 @@ function mapPublicSubstationRow(row, profile) {
 async function ensureAuthToken() {
   const token = await waitForSupabaseAccessToken({ forceRefresh: false })
   return Boolean(token && firebaseAuth?.currentUser)
+}
+
+async function writeErpRowToIdb(row) {
+  const scope = String(row.scope || '').trim()
+  if (!scope) {
+    return false
+  }
+  await idbPutRecord(scope, {
+    id: row.id,
+    payload: row.payload || {},
+    sync_status: 'synced',
+    updated_at: row.updated_at,
+    client_updated_at: row.client_updated_at || row.updated_at,
+    server_received_at: row.updated_at,
+    updated_by: row.updated_by || '',
+    device_id: row.device_id || '',
+    version: Number(row.version || 1),
+    deleted: Boolean(row.deleted),
+  })
+  return true
 }
 
 export async function fetchSubstationByProfile(profile) {
@@ -167,33 +132,55 @@ export async function fetchSubstationByProfile(profile) {
   return { substationId, record: null, source: 'missing' }
 }
 
-async function writeErpRowToIdb(row) {
-  const scope = String(row.scope || '').trim()
-  if (!scope) {
-    return false
+export async function fetchAllSubstationsFromCloud(profile) {
+  if (!supabase) {
+    return { substationsFetched: 0, errors: ['supabase-unavailable'] }
   }
-  await idbPutRecord(scope, {
-    id: row.id,
-    payload: row.payload || {},
-    sync_status: 'synced',
-    updated_at: row.updated_at,
-    client_updated_at: row.client_updated_at || row.updated_at,
-    server_received_at: row.updated_at,
-    updated_by: row.updated_by || '',
-    device_id: row.device_id || '',
-    version: Number(row.version || 1),
-    deleted: Boolean(row.deleted),
-  })
-  return true
+
+  const errors = []
+  let substationsFetched = 0
+
+  const { data, error } = await supabase
+    .from('substations')
+    .select('id, name, code, division, location, updated_at')
+    .order('name')
+
+  if (error) {
+    errors.push(error.message || 'substations-select-failed')
+    return { substationsFetched, errors }
+  }
+
+  for (const row of data || []) {
+    const payload = mapPublicSubstationRow(row, profile)
+    if (!payload) {
+      continue
+    }
+    await idbPutRecord('substations', {
+      id: payload.id,
+      payload,
+      sync_status: 'synced',
+      updated_at: payload.updated_at,
+      client_updated_at: payload.updated_at,
+      server_received_at: payload.updated_at,
+      updated_by: payload.created_by_auth_user_id || '',
+      version: 1,
+      deleted: false,
+    })
+    substationsFetched += 1
+  }
+
+  return { substationsFetched, errors }
 }
 
 export async function pullErpRecordsBySubstationId(substationId, { reset = false } = {}) {
   if (!supabase || !substationId) {
-    return { total: 0, byScope: {} }
+    return { erpRecordsFetched: 0, idbRecordsWritten: 0, byScope: {}, errors: [] }
   }
 
   const byScope = {}
-  let total = 0
+  const errors = []
+  let erpRecordsFetched = 0
+  let idbRecordsWritten = 0
   let cursor = BOOTSTRAP_CURSOR_FALLBACK
   let keepFetching = true
 
@@ -213,11 +200,7 @@ export async function pullErpRecordsBySubstationId(substationId, { reset = false
       .limit(BOOTSTRAP_PAGE_SIZE)
 
     if (error) {
-      console.warn('[bootstrap:cloud-pull] substation pull error', {
-        substationId,
-        message: error.message,
-        status: error.status || error.code,
-      })
+      errors.push(error.message || 'substation-erp-pull-failed')
       break
     }
 
@@ -226,9 +209,10 @@ export async function pullErpRecordsBySubstationId(substationId, { reset = false
     }
 
     for (const row of data) {
+      erpRecordsFetched += 1
       if (await writeErpRowToIdb(row)) {
+        idbRecordsWritten += 1
         byScope[row.scope] = (byScope[row.scope] || 0) + 1
-        total += 1
       }
     }
 
@@ -237,41 +221,65 @@ export async function pullErpRecordsBySubstationId(substationId, { reset = false
   }
 
   await idbSetMeta(`bootstrap_cursor:substation:${substationId}`, cursor)
-  return { total, byScope }
+  return { erpRecordsFetched, idbRecordsWritten, byScope, errors }
 }
 
-async function pullScopeFromCloud(scope, { reset = false } = {}) {
-  let cursor = reset ? BOOTSTRAP_CURSOR_FALLBACK : BOOTSTRAP_CURSOR_FALLBACK
-  let pulled = 0
+async function pullAllErpRecordsFromCloud() {
+  const byScope = {}
+  const errors = []
+  let erpRecordsFetched = 0
+  let idbRecordsWritten = 0
+  let cursor = BOOTSTRAP_CURSOR_FALLBACK
   let keepFetching = true
 
   while (keepFetching) {
     const { data, error } = await supabase
       .from('erp_records')
-      .select('id, scope, payload, deleted, updated_at, client_updated_at, updated_by, device_id, version')
-      .eq('scope', scope)
+      .select(
+        'id, scope, payload, substation_id, deleted, updated_at, client_updated_at, updated_by, device_id, version',
+      )
       .gt('updated_at', cursor)
       .order('updated_at', { ascending: true })
       .limit(BOOTSTRAP_PAGE_SIZE)
 
     if (error) {
-      console.warn('[bootstrap:cloud-pull] scope pull error', { scope, message: error.message })
+      errors.push(error.message || 'all-erp-pull-failed')
       break
     }
+
     if (!data?.length) {
       break
     }
+
     for (const row of data) {
+      erpRecordsFetched += 1
       if (await writeErpRowToIdb(row)) {
-        pulled += 1
+        idbRecordsWritten += 1
+        byScope[row.scope] = (byScope[row.scope] || 0) + 1
       }
     }
+
     cursor = data[data.length - 1].updated_at
     keepFetching = data.length === BOOTSTRAP_PAGE_SIZE
   }
 
-  await idbSetMeta(`sync_cursor:${scope}`, cursor)
-  return pulled
+  await idbSetMeta('bootstrap_cursor:super_admin_all', cursor)
+  return { erpRecordsFetched, idbRecordsWritten, byScope, errors }
+}
+
+async function pullSuperAdminWorkspace(profile) {
+  const errors = []
+  const substationResult = await fetchAllSubstationsFromCloud(profile)
+  const erpResult = await pullAllErpRecordsFromCloud()
+
+  return {
+    mode: 'super_admin_all_substations',
+    substationsFetched: substationResult.substationsFetched,
+    erpRecordsFetched: erpResult.erpRecordsFetched,
+    idbRecordsWritten: erpResult.idbRecordsWritten,
+    byScope: erpResult.byScope,
+    errors: [...(substationResult.errors || []), ...(erpResult.errors || [])],
+  }
 }
 
 export async function bootstrapCloudWorkspaceForProfile(profile, options = {}) {
@@ -279,12 +287,13 @@ export async function bootstrapCloudWorkspaceForProfile(profile, options = {}) {
   const ids = resolveProfileIds(profile)
   const role = normalizeAccessRole(profile?.role)
   const substationId = ids.substationId
+  const isSuperAdmin = role === 'super_admin'
 
   console.info('[bootstrap:profile]', {
     profileId: ids.profileId,
     authUserId: ids.authUserId,
     role,
-    substationId,
+    substationId: substationId || null,
     force,
     online: typeof navigator !== 'undefined' ? navigator.onLine : true,
   })
@@ -302,41 +311,51 @@ export async function bootstrapCloudWorkspaceForProfile(profile, options = {}) {
     return { ok: false, reason: 'no-auth-token' }
   }
 
-  let substationBootstrap = { substationId, record: null, source: 'skipped' }
-  if (substationId) {
-    substationBootstrap = await fetchSubstationByProfile(profile)
+  let pullSummary = {
+    mode: 'none',
+    substationsFetched: 0,
+    erpRecordsFetched: 0,
+    idbRecordsWritten: 0,
+    byScope: {},
+    errors: [],
+  }
+
+  if (isSuperAdmin) {
+    pullSummary = await pullSuperAdminWorkspace(profile)
+    console.info('[bootstrap:substation]', {
+      role: 'super_admin',
+      substationsFetched: pullSummary.substationsFetched,
+      note: 'all public.substations',
+    })
+  } else if (substationId) {
+    const substationBootstrap = await fetchSubstationByProfile(profile)
     console.info('[bootstrap:substation]', {
       substationId: substationBootstrap.substationId,
       source: substationBootstrap.source,
       name: substationBootstrap.record?.name || '',
       found: Boolean(substationBootstrap.record),
     })
-  }
 
-  let pullSummary = { total: 0, byScope: {} }
-  if (role === 'super_admin' && !substationId && force) {
-    const byScope = {}
-    let total = 0
-    for (const scope of GLOBAL_PULL_SCOPES.filter((scope) => scope !== 'masters:motion')) {
-      const count = await pullScopeFromCloud(scope, { reset: force })
-      if (count > 0) {
-        byScope[scope] = count
-        total += count
-      }
-    }
-    pullSummary = { total, byScope, mode: 'global-scopes' }
-  } else if (substationId) {
+    const substationPull = await pullErpRecordsBySubstationId(substationId, { reset: force })
     pullSummary = {
-      ...(await pullErpRecordsBySubstationId(substationId, { reset: force })),
-      mode: 'substation-filter',
+      mode: 'substation_admin_filter',
+      substationsFetched: substationBootstrap.record ? 1 : 0,
+      erpRecordsFetched: substationPull.erpRecordsFetched,
+      idbRecordsWritten: substationPull.idbRecordsWritten,
+      byScope: substationPull.byScope,
+      errors: substationPull.errors,
     }
+  } else {
+    pullSummary.errors.push('missing-substation-id-for-non-super-admin')
   }
 
   console.info('[bootstrap:cloud-pull]', {
-    substationId,
-    mode: pullSummary.mode || 'none',
-    total: pullSummary.total,
-    scopes: Object.keys(pullSummary.byScope || {}).length,
+    mode: pullSummary.mode,
+    substationsFetched: pullSummary.substationsFetched,
+    erpRecordsFetched: pullSummary.erpRecordsFetched,
+    idbRecordsWritten: pullSummary.idbRecordsWritten,
+    scopeCount: Object.keys(pullSummary.byScope || {}).length,
+    errors: pullSummary.errors,
     byScope: pullSummary.byScope,
   })
 
@@ -345,8 +364,9 @@ export async function bootstrapCloudWorkspaceForProfile(profile, options = {}) {
       new CustomEvent('qt33-cloud-bootstrap-complete', {
         detail: {
           profileId: ids.profileId,
-          substationId,
-          total: pullSummary.total,
+          substationId: substationId || null,
+          total: pullSummary.erpRecordsFetched,
+          substationsFetched: pullSummary.substationsFetched,
         },
       }),
     )
@@ -354,7 +374,6 @@ export async function bootstrapCloudWorkspaceForProfile(profile, options = {}) {
 
   return {
     ok: true,
-    substation: substationBootstrap,
     pull: pullSummary,
   }
 }

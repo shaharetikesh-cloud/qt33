@@ -654,8 +654,9 @@ function isNoticeVisibleForProfile(notice, profile) {
 }
 
 export async function refreshFromCloudForProfile(profile) {
-  const { refreshFromCloudForProfile: refresh } = await import('./cloudBootstrap')
-  const result = await refresh(profile)
+  writeReferenceCache({ substations: [], employees: [], updatedAt: getNowIso() })
+  const { refreshFromCloudForProfile: refreshBootstrap } = await import('./cloudBootstrap')
+  await refreshBootstrap(profile)
   return loadReferenceData(profile)
 }
 
@@ -666,13 +667,15 @@ export async function loadReferenceData(profile) {
 
   if (isLocalSqlMode) {
     try {
-      if (
+      const role = normalizeAccessRole(profile?.role)
+      const isSuperAdmin = role === 'super_admin'
+      const canBootstrap =
         typeof navigator !== 'undefined' &&
         navigator.onLine &&
-        profile?.substation_id &&
-        !(cached.substations || []).length
-      ) {
-        await bootstrapCloudWorkspaceForProfile(profile)
+        (isSuperAdmin || profile?.substation_id)
+
+      if (canBootstrap && !(cached.substations || []).length) {
+        await bootstrapCloudWorkspaceForProfile(profile, { force: isSuperAdmin })
       }
 
       const [substationRows, employeeRows, config] = await Promise.all([
@@ -681,11 +684,7 @@ export async function loadReferenceData(profile) {
         localGetWorkspaceConfig(),
       ])
 
-      if (
-        navigator.onLine &&
-        profile?.substation_id &&
-        !substationRows.length
-      ) {
+      if (canBootstrap && !substationRows.length) {
         await bootstrapCloudWorkspaceForProfile(profile, { force: true })
         substations = await localListSubstations({ actor: profile })
       } else {
