@@ -4,7 +4,7 @@ export default function Qt33OffsiteBrand({ variant = 'login' }) {
   return (
     <a
       className={`qt33-brand-link qt33-brand-link--${variant}`}
-      href="#/"
+      href="/"
       title="QT - Unified Substation ERP Dashboard"
     >
       <img

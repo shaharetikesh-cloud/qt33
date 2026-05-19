@@ -1,11 +1,3 @@
-/privacy-policy /privacy-policy.html 200
-/privacy /privacy-policy.html 200
-/about /about.html 200
-/features /features.html 200
-/how-it-works /how-it-works.html 200
-/operator-guide /operator-guide.html 200
-/reports-guide /reports-guide.html 200
-/dlr-guide /dlr-guide.html 200
-/faq /faq.html 200
-/contact /contact.html 200
-/terms /terms.html 200
+# Static mirrors: use direct .html URLs (about.html, privacy-policy.html, etc.).
+# Clean routes are handled by the React SPA via this fallback:
+/*    /index.html   200

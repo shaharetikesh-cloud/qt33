@@ -6,9 +6,14 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   const apiTarget = `http://localhost:${env.LOCAL_SERVER_PORT || '8787'}`
 
+  const isOfflineBuild =
+    mode === 'offline' ||
+    String(env.VITE_RUNTIME_PROFILE || '').trim().toLowerCase() ===
+      'offline-local-single-user'
+
   return {
     plugins: [react()],
-    base: './',
+    base: isOfflineBuild ? './' : '/',
     server: {
       port: 5173,
       strictPort: true,

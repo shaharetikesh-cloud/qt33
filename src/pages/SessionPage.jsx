@@ -481,7 +481,7 @@ export default function SessionPage() {
           <p className="muted-copy">
             Permanently delete your login profile and user-owned app data. Shared master data created
             by other users is not removed.{' '}
-            <a href="#/delete-account">Learn more</a>
+            <a href="/delete-account">Learn more</a>
           </p>
           {deleteError ? (
             <div className="callout danger-callout">

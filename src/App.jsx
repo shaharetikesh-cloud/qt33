@@ -1,6 +1,13 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 
-import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import {
+  BrowserRouter,
+  HashRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+} from 'react-router-dom'
 
 import { App as CapacitorApp } from '@capacitor/app'
 
@@ -16,7 +23,7 @@ import { startRouteLoading, stopRouteLoading, subscribePageLoading } from './lib
 
 import { isOfflineLocalSingleUserProfile } from './lib/runtimeConfig'
 
-
+const AppRouter = isOfflineLocalSingleUserProfile ? HashRouter : BrowserRouter
 
 function AdminOnlyPage({ children }) {
 
@@ -518,7 +525,7 @@ export default function App() {
 
     <AuthProvider>
 
-      <HashRouter>
+      <AppRouter>
 
         <NativeBackButtonHandler />
 
@@ -1090,7 +1097,7 @@ export default function App() {
 
         </Routes>
 
-      </HashRouter>
+      </AppRouter>
 
     </AuthProvider>
 
