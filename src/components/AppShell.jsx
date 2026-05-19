@@ -27,6 +27,7 @@ import {
   isConnectedAppProfile,
   useLauncherHomeLayout,
 } from '../lib/appProfile'
+import { canSelfDeleteAccount } from '../lib/accountDeletion'
 import { isOfflineLocalSingleUserProfile } from '../lib/runtimeConfig'
 import { isGlobalAdminRole } from '../lib/rbac'
 import {
@@ -308,18 +309,21 @@ export default function AppShell() {
   }, [])
 
   async function handleManualSync() {
-    if (manualSyncBusy) {
+    if (manualSyncBusy || syncState.syncing) {
       return
     }
     setManualSyncBusy(true)
-    setManualSyncNote('')
+    if (!isConnectedAppProfile) {
+      setManualSyncNote('')
+    }
     try {
-      const summary = await runManualSyncNow()
-      setManualSyncNote(
-        `Sync done: ${summary.runProcessed || 0}/${summary.runTotal || 0} push, pulled ${summary.runPulled || 0}.`,
-      )
+      await runManualSyncNow()
     } catch (error) {
-      setManualSyncNote(error?.message || 'Manual sync failed.')
+      if (isConnectedAppProfile) {
+        setManualSyncNote(error?.message || 'Sync failed.')
+      } else {
+        setManualSyncNote(error?.message || 'Manual sync failed.')
+      }
     } finally {
       setManualSyncBusy(false)
     }
@@ -508,6 +512,7 @@ export default function AppShell() {
         activeItem?.focusMode ? 'app-shell-focus' : '',
         isWorkspaceExpanded ? 'app-shell-workspace-expanded' : '',
         useLauncherHomeLayout ? 'app-shell-launcher-home' : '',
+        useLauncherHomeLayout && isConnectedAppProfile ? 'app-shell-connected-mobile' : '',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -645,16 +650,43 @@ export default function AppShell() {
 
           <div className="workspace-header-right">
             {useLauncherHomeLayout && isConnectedAppProfile ? (
-              <button
-                type="button"
-                className="header-icon-button workspace-sync-icon-button"
-                onClick={() => void handleManualSync()}
-                disabled={!syncState.online || manualSyncBusy || syncState.syncing}
-                title={manualSyncBusy || syncState.syncing ? 'Syncing…' : 'Sync now'}
-                aria-label="Sync now"
-              >
-                <AppIcon name="sync" size={20} />
-              </button>
+                  <>
+                <button
+                  type="button"
+                  className={[
+                    'header-icon-button',
+                    'workspace-sync-icon-button',
+                    manualSyncBusy || syncState.syncing ? 'workspace-sync-icon-button--active' : '',
+                    syncState.failed > 0 || syncState.authErrors > 0
+                      ? 'workspace-sync-icon-button--error'
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                  onClick={() => void handleManualSync()}
+                  disabled={!syncState.online}
+                  title={
+                    !syncState.online
+                      ? 'Offline'
+                      : manualSyncBusy || syncState.syncing
+                        ? 'Syncing…'
+                        : syncState.failed > 0 || syncState.authErrors > 0
+                          ? 'Sync issue — tap to retry'
+                          : 'Sync now'
+                  }
+                  aria-label="Sync"
+                >
+                  <AppIcon name="sync" size={18} />
+                </button>
+                <button
+                  type="button"
+                  className="header-icon-button"
+                  onClick={() => setLauncherDrawerOpen(true)}
+                  aria-label="Account menu"
+                >
+                  <AppIcon name="profile" size={18} />
+                </button>
+              </>
             ) : null}
 
             {!useLauncherHomeLayout ? (
@@ -820,7 +852,33 @@ export default function AppShell() {
             <div className="launcher-account-drawer-brand">
               <Qt33OffsiteBrand variant="header" />
               <strong>{currentUserName}</strong>
+              <span className="muted-copy">{resolveDisplayUsername(profile, session?.user)}</span>
               <span className="muted-copy">{roleLabel || 'User'}</span>
+              {isConnectedAppProfile ? (
+                <span
+                  className={[
+                    'launcher-drawer-sync-pill',
+                    syncState.syncing || manualSyncBusy ? 'is-syncing' : '',
+                    !syncState.online ? 'is-offline' : '',
+                    syncState.failed > 0 || syncState.authErrors > 0 ? 'has-error' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
+                >
+                  {!syncState.online
+                    ? 'Offline'
+                    : syncState.syncing || manualSyncBusy
+                      ? 'Syncing…'
+                      : syncState.failed > 0 || syncState.authErrors > 0
+                        ? 'Sync needs attention'
+                        : syncState.pending > 0
+                          ? `${syncState.pending} pending`
+                          : 'Synced'}
+                </span>
+              ) : null}
+              {isConnectedAppProfile && manualSyncNote ? (
+                <span className="launcher-drawer-sync-error">{manualSyncNote}</span>
+              ) : null}
             </div>
             <button
               type="button"
@@ -833,6 +891,19 @@ export default function AppShell() {
               <AppIcon name="session" size={16} />
               <span>Session / Settings</span>
             </button>
+            {isConnectedAppProfile && canSelfDeleteAccount(profile?.role) ? (
+              <button
+                type="button"
+                className="workspace-profile-action"
+                onClick={() => {
+                  setLauncherDrawerOpen(false)
+                  navigate('/app/session')
+                }}
+              >
+                <AppIcon name="profile" size={16} />
+                <span>Delete account</span>
+              </button>
+            ) : null}
             {isConnectedAppProfile ? (
               <button
                 type="button"

@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
+import { isConnectedAppProfile } from '../lib/appProfile'
 import { useAuth } from '../context/AuthContext'
 import { getVisibleNavigationGroups } from '../config/navigation'
 import AppIcon from '../components/ui/AppIcon'
@@ -36,7 +37,15 @@ export default function OfflineHomeMenuPage() {
   }, [canManageUsers, canViewModule, isMainAdmin])
 
   return (
-    <div className="offline-home-page page-stack">
+    <div
+      className={[
+        'offline-home-page',
+        'page-stack',
+        isConnectedAppProfile ? 'offline-home-page--connected' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
       <nav className="offline-home-grid" aria-label="App modules">
         {flatItems.map((item) => (
           <Link
@@ -46,7 +55,7 @@ export default function OfflineHomeMenuPage() {
             onClick={() => startRouteLoading()}
           >
             <span className="offline-home-card-icon" aria-hidden="true">
-              <AppIcon name={item.icon} size={36} />
+              <AppIcon name={item.icon} size={isConnectedAppProfile ? 28 : 36} />
             </span>
             <strong className="offline-home-card-title">{item.cardLabel}</strong>
             <span className="offline-home-card-meta">{item.groupLabel}</span>

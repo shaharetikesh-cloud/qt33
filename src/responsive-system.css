@@ -795,3 +795,182 @@
     height: 2.5rem;
   }
 }
+
+/* ── Connected APK: compact mobile toolbar + icon home ── */
+.app-shell-connected-mobile .workspace-header.workspace-header-launcher {
+  padding: max(4px, env(safe-area-inset-top)) 10px 6px;
+  min-height: 0;
+}
+
+.app-shell-connected-mobile .workspace-header.workspace-header-launcher .workspace-header-inner {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+}
+
+.app-shell-connected-mobile .workspace-header-left {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 8px;
+}
+
+.app-shell-connected-mobile .workspace-header-center {
+  display: none !important;
+}
+
+.app-shell-connected-mobile .workspace-header-right {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  grid-column: auto !important;
+  order: unset !important;
+  width: auto;
+}
+
+.app-shell-connected-mobile .workspace-header-right > * {
+  min-width: 0;
+}
+
+.app-shell-connected-mobile .workspace-brand-qt33 {
+  gap: 8px;
+  min-width: 0;
+}
+
+.app-shell-connected-mobile .qt33-brand-link--header img {
+  max-height: 26px;
+  max-width: min(120px, 32vw);
+}
+
+.app-shell-connected-mobile .workspace-brand-title {
+  font-size: 0.95rem;
+  line-height: 1.1;
+}
+
+.app-shell-connected-mobile .header-icon-button {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 10px;
+}
+
+.app-shell-connected-mobile .workspace-sync-icon-button--active {
+  animation: connected-sync-spin 0.85s linear infinite;
+}
+
+.app-shell-connected-mobile .workspace-sync-icon-button--error {
+  border-color: rgba(248, 113, 113, 0.65);
+  background: rgba(127, 29, 29, 0.35);
+}
+
+.app-shell-connected-mobile .workspace-content-shell {
+  padding-top: 0.35rem;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+.app-shell-connected-mobile .workspace-footer-card {
+  display: none;
+}
+
+.app-shell-connected-mobile .offline-home-page--connected {
+  padding: 0.35rem 0.65rem max(1rem, env(safe-area-inset-bottom));
+}
+
+.app-shell-connected-mobile .offline-home-page--connected .offline-home-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.app-shell-connected-mobile .offline-home-page--connected .offline-home-card {
+  min-height: 6.25rem;
+  padding: 0.6rem 0.45rem;
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+.app-shell-connected-mobile .offline-home-page--connected .offline-home-card:active {
+  transform: scale(0.98);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.1);
+}
+
+.app-shell-connected-mobile .offline-home-page--connected .offline-home-card-icon {
+  width: 2.35rem;
+  height: 2.35rem;
+}
+
+.app-shell-connected-mobile .offline-home-page--connected .offline-home-card-title {
+  font-size: 0.8rem;
+  line-height: 1.2;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.app-shell-connected-mobile .offline-home-page--connected .offline-home-card-meta {
+  font-size: 0.68rem;
+  line-height: 1.15;
+}
+
+.launcher-drawer-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin-top: 0.15rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #0f766e;
+  background: rgba(13, 148, 136, 0.12);
+}
+
+.launcher-drawer-sync-pill.is-syncing {
+  color: #1d4ed8;
+  background: rgba(37, 99, 235, 0.12);
+}
+
+.launcher-drawer-sync-pill.is-offline {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.16);
+}
+
+.launcher-drawer-sync-pill.has-error {
+  color: #b91c1c;
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.launcher-drawer-sync-error {
+  font-size: 0.75rem;
+  color: #b91c1c;
+  line-height: 1.3;
+}
+
+@keyframes connected-sync-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (min-width: 420px) {
+  .app-shell-connected-mobile .offline-home-page--connected .offline-home-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.55rem;
+  }
+
+  .app-shell-connected-mobile .offline-home-page--connected .offline-home-card {
+    min-height: 5.85rem;
+    padding: 0.55rem 0.35rem;
+  }
+
+  .app-shell-connected-mobile .offline-home-page--connected .offline-home-card-title {
+    font-size: 0.76rem;
+  }
+}

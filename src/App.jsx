@@ -471,23 +471,19 @@ function GlobalLoadingLayer() {
 
 
 
-  if (!loadingState.isActive) {
+  const onLauncherHome =
+    useLauncherHomeLayout &&
+    (location.pathname === '/app' || location.pathname === '/app/')
 
+  if (!loadingState.isActive || onLauncherHome) {
     return null
-
   }
 
-
-
   return (
-
-    <div className="global-loading-simple" role="status" aria-live="polite">
-
+    <div className="global-loading-simple global-loading-simple--route" role="status" aria-live="polite">
       <div className="global-loading-spinner" aria-hidden="true" />
     </div>
-
   )
-
 }
 
 
