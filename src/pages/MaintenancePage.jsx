@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import SavedRecordDetailGrid from '../components/SavedRecordDetailGrid'
+import SavedRecordTableActions from '../components/SavedRecordTableActions'
+import SavedRecordViewModal from '../components/SavedRecordViewModal'
 import ReportActions from '../components/reporting/ReportActions'
 import { MaintenanceReportView } from '../components/reporting/ReportLayouts'
 import { useAuth } from '../context/AuthContext'
@@ -25,16 +28,20 @@ import {
   loadReferenceData,
   saveDlrRecord,
 } from '../lib/unifiedDataService'
+import { triggerReportPrint } from '../lib/savedRecordPrint'
 import { resolvePreferredSubstationId } from '../lib/uiPreferences'
 
 const todayIso = formatIsoDate(new Date())
 
 export default function MaintenancePage() {
-  const { profile, canCreateModule, canDeleteModule } = useAuth()
+  const { profile, canCreateModule, canDeleteModule, canViewModule } = useAuth()
   const canCreateMaintenance = canCreateModule('maintenance')
   const canDeleteMaintenance = canDeleteModule('maintenance')
+  const canViewMaintenance = canViewModule('maintenance')
   const documentRef = useRef(null)
   const reportActionsRef = useRef(null)
+  const viewDocumentRef = useRef(null)
+  const viewReportActionsRef = useRef(null)
   const [settings, setSettings] = useState(getSettingsBundle())
   const [referenceData, setReferenceData] = useState({
     substations: [],
@@ -64,6 +71,7 @@ export default function MaintenancePage() {
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
   const [entryModalOpen, setEntryModalOpen] = useState(false)
+  const [viewingRecord, setViewingRecord] = useState(null)
 
   useEffect(() => {
     let active = true
@@ -158,6 +166,22 @@ export default function MaintenancePage() {
     fromDate: filters.fromDate,
     toDate: filters.toDate,
   })
+
+  const viewSubstation = referenceData.substations.find(
+    (item) => item.id === viewingRecord?.substationId,
+  )
+  const viewReport = useMemo(() => {
+    if (!viewingRecord) {
+      return null
+    }
+    return buildMaintenanceReport({
+      companyProfile: settings.companyProfile,
+      substation: viewSubstation,
+      records: [viewingRecord],
+      fromDate: viewingRecord.operationalDate,
+      toDate: viewingRecord.operationalDate,
+    })
+  }, [settings.companyProfile, viewSubstation, viewingRecord])
   const maintenanceDurationMinutes = useMemo(
     () => getDurationBetweenTimes(form.fromTime, form.toTime),
     [form.fromTime, form.toTime],
@@ -238,6 +262,22 @@ export default function MaintenancePage() {
       setError(saveError.message)
       setStatus('')
     }
+  }
+
+  function viewRecord(record) {
+    if (!canViewMaintenance) {
+      setError('Current role sathi maintenance record view access nahi.')
+      setStatus('')
+      return
+    }
+
+    setViewingRecord(record)
+    setStatus('')
+    setError('')
+  }
+
+  function closeViewRecord() {
+    setViewingRecord(null)
   }
 
   async function deleteRecord(recordId) {
@@ -789,14 +829,13 @@ export default function MaintenancePage() {
                   <td>{record.payload?.workDetail || '-'}</td>
                   <td>{record.payload?.remark || '-'}</td>
                   <td>
-                    <button
-                      type="button"
-                      className="danger-button small-button"
-                      onClick={() => deleteRecord(record.id)}
-                      disabled={!canDeleteMaintenance}
-                    >
-                      Delete
-                    </button>
+                    <SavedRecordTableActions
+                      onView={() => viewRecord(record)}
+                      onDelete={() => deleteRecord(record.id)}
+                      showEdit={false}
+                      disableView={!canViewMaintenance}
+                      disableDelete={!canDeleteMaintenance}
+                    />
                   </td>
                 </tr>
               ))}
@@ -836,6 +875,70 @@ export default function MaintenancePage() {
           footerText={settings.companyProfile.reportFooter}
         />
       </section>
+
+      <SavedRecordViewModal
+        open={Boolean(viewingRecord && viewReport)}
+        title="Maintenance entry (read-only)"
+        onClose={closeViewRecord}
+        onPrint={() => triggerReportPrint(viewReportActionsRef)}
+        printPanel={
+          viewReport ? (
+            <>
+              <div ref={viewReportActionsRef}>
+                <ReportActions
+                  documentRef={viewDocumentRef}
+                  filenameBase={`maintenance-${viewingRecord?.operationalDate || 'record'}`}
+                  orientation={viewReport.orientation}
+                  jsonData={viewReport}
+                  csvRows={viewReport.rows}
+                  workbookSheets={[{ name: viewReport.title, rows: viewReport.rows }]}
+                />
+              </div>
+              <MaintenanceReportView
+                documentRef={viewDocumentRef}
+                report={viewReport}
+                footerText={settings.companyProfile.reportFooter}
+              />
+            </>
+          ) : null
+        }
+      >
+        {viewingRecord ? (
+          <SavedRecordDetailGrid
+            fields={[
+              { label: 'Date', value: viewingRecord.operationalDate },
+              {
+                label: 'Substation',
+                value: viewSubstation?.name || viewingRecord.substationId,
+              },
+              {
+                label: 'Feeder',
+                value: feederById.get(viewingRecord.payload?.feederId || '')?.name,
+              },
+              {
+                label: 'Asset',
+                value: assetById.get(viewingRecord.payload?.assetId || '')?.name
+                  || viewingRecord.payload?.assetName,
+              },
+              { label: 'Type', value: viewingRecord.payload?.maintenanceType },
+              { label: 'From', value: resolveTimeRange(viewingRecord.payload || {}).fromTime },
+              { label: 'To', value: resolveTimeRange(viewingRecord.payload || {}).toTime },
+              {
+                label: 'Duration',
+                value: resolveTimeRange(viewingRecord.payload || {}).durationLabel,
+              },
+              {
+                label: 'Part changed',
+                value: viewingRecord.payload?.partChanged ? 'Yes' : 'No',
+              },
+              { label: 'Part name', value: viewingRecord.payload?.partName },
+              { label: 'Work detail', value: viewingRecord.payload?.workDetail },
+              { label: 'Remark', value: viewingRecord.payload?.remark },
+              { label: 'Done by', value: viewingRecord.payload?.doneBy },
+            ]}
+          />
+        ) : null}
+      </SavedRecordViewModal>
     </div>
   )
 }

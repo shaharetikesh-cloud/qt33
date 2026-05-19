@@ -11,12 +11,15 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
+import SavedRecordDetailGrid from '../components/SavedRecordDetailGrid'
+import SavedRecordViewModal from '../components/SavedRecordViewModal'
 import { useAuth } from '../context/AuthContext'
 import { alertDetailSaved } from '../lib/detailSavedAlert'
 import { localGetScopeSnapshot, localSaveScopeSnapshot } from '../lib/localApi'
 import { loadReferenceData } from '../lib/unifiedDataService'
 import { resolvePreferredSubstationId } from '../lib/uiPreferences'
 import { readScope, writeScope, createLocalId, getNowIso } from '../lib/storageAdapter'
+import { printHtmlElement } from '../lib/savedRecordPrint'
 import { listMasterRecords } from '../lib/unifiedDataService'
 
 // ─── Storage helpers ─────────────────────────────────────────────
@@ -146,12 +149,14 @@ export default function HistoryRegisterPage() {
     canCreateModule,
     canEditModule,
     canDeleteModule,
+    canViewModule,
   } = useAuth()
   const printRef    = useRef(null)
   const scopedSubstationId = String(profile?.substation_id || profile?.substationId || '').trim()
   const canCreateHistory = canCreateModule('history_register')
   const canEditHistory = canEditModule('history_register')
   const canDeleteHistory = canDeleteModule('history_register')
+  const canViewHistory = canViewModule('history_register')
   const canWriteHistory = canCreateHistory || canEditHistory
 
   // Reference data
@@ -175,6 +180,8 @@ export default function HistoryRegisterPage() {
   const [assetForm, setAssetForm] = useState(EMPTY_ASSET)
   const [evForm,    setEvForm]    = useState(EMPTY_EVENT)
   const [formError, setFormError] = useState('')
+  const [viewingEvent, setViewingEvent] = useState(null)
+  const eventPrintRef = useRef(null)
 
   // Bootstrap
   useEffect(() => {
@@ -417,6 +424,18 @@ export default function HistoryRegisterPage() {
 
   // ── Print ──────────────────────────────────────────────────────
   function handlePrint() { window.print() }
+
+  function viewHistoryEvent(event) {
+    setViewingEvent(event)
+  }
+
+  function closeHistoryEventView() {
+    setViewingEvent(null)
+  }
+
+  function printHistoryEventView() {
+    printHtmlElement(eventPrintRef.current)
+  }
 
   // ─────────────────────────────────────────────────────────────
   return (
@@ -674,8 +693,25 @@ export default function HistoryRegisterPage() {
                             <div className="hr-timeline-row1">
                               <EventTypeBadge eventType={ev.eventType} />
                               <span className="hr-timeline-date">{ev.date || ev.createdAt?.slice(0, 10)}</span>
-                              <button type="button" className="hr-timeline-del"
-                                onClick={() => handleDeleteEvent(ev.id)} title="Delete event" disabled={!canDeleteHistory}>✕</button>
+                              <div className="table-actions hr-timeline-actions">
+                                <button
+                                  type="button"
+                                  className="ghost-light-button small-button"
+                                  onClick={() => viewHistoryEvent(ev)}
+                                  disabled={!canViewHistory}
+                                >
+                                  View
+                                </button>
+                                <button
+                                  type="button"
+                                  className="hr-timeline-del"
+                                  onClick={() => handleDeleteEvent(ev.id)}
+                                  title="Delete event"
+                                  disabled={!canDeleteHistory}
+                                >
+                                  ✕
+                                </button>
+                              </div>
                             </div>
                             <div className="hr-timeline-desc">{ev.description}</div>
                             <div className="hr-timeline-meta-row">
@@ -771,6 +807,47 @@ export default function HistoryRegisterPage() {
           </div>
         </Modal>
       )}
+
+      <SavedRecordViewModal
+        open={Boolean(viewingEvent)}
+        title={`History event${selectedAsset ? ` — ${selectedAsset.name}` : ''}`}
+        onClose={closeHistoryEventView}
+        onPrint={printHistoryEventView}
+      >
+        {viewingEvent ? (
+          <>
+            <div ref={eventPrintRef} className="saved-record-print-sheet">
+              <h2>Asset History Event</h2>
+              <p>
+                <strong>Asset:</strong> {selectedAsset?.name || '—'}
+              </p>
+              <table>
+                <tbody>
+                  <tr><th>Event type</th><td>{EVENT_TYPES.find((t) => t.value === viewingEvent.eventType)?.label || viewingEvent.eventType}</td></tr>
+                  <tr><th>Date</th><td>{viewingEvent.date || viewingEvent.createdAt?.slice(0, 10) || '—'}</td></tr>
+                  <tr><th>Technician</th><td>{viewingEvent.technician || '—'}</td></tr>
+                  <tr><th>Cost</th><td>{viewingEvent.cost ? `₹ ${viewingEvent.cost}` : '—'}</td></tr>
+                  <tr><th>Description</th><td>{viewingEvent.description || '—'}</td></tr>
+                  <tr><th>Notes</th><td>{viewingEvent.notes || '—'}</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <SavedRecordDetailGrid
+              fields={[
+                {
+                  label: 'Event type',
+                  value: EVENT_TYPES.find((t) => t.value === viewingEvent.eventType)?.label,
+                },
+                { label: 'Date', value: viewingEvent.date || viewingEvent.createdAt?.slice(0, 10) },
+                { label: 'Technician', value: viewingEvent.technician },
+                { label: 'Cost', value: viewingEvent.cost ? `₹ ${viewingEvent.cost}` : '' },
+                { label: 'Description', value: viewingEvent.description },
+                { label: 'Notes', value: viewingEvent.notes },
+              ]}
+            />
+          </>
+        ) : null}
+      </SavedRecordViewModal>
 
       {/* ── Add History Event Modal ── */}
       {showAddEv && (

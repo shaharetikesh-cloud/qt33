@@ -1,5 +1,5 @@
 /** Shipped build marker — bump when deploying user-create / substation fixes. */
-export const BUILD_COMMIT = 'no-auto-profile-create-on-login-fix'
+export const BUILD_COMMIT = 'web-saved-record-view-print-actions-fix'
 
 export const BUILD_MARKER = `Build commit: ${BUILD_COMMIT}`
 

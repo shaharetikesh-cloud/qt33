@@ -4738,6 +4738,54 @@ body {
   border-radius: 0 0 18px 18px;
 }
 
+/* Saved record read-only view */
+.saved-record-view-modal {
+  max-width: min(920px, calc(100vw - 32px));
+}
+
+.saved-record-view-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.saved-record-view-print-host {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.saved-record-view-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+}
+
+.saved-record-view-banner-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.saved-record-readonly-grid .hr-field input,
+.saved-record-readonly-grid .hr-field select,
+.saved-record-readonly-grid .hr-field textarea {
+  background: #f8fafc;
+  pointer-events: none;
+}
+
 /* ── Form inside modal ── */
 .hr-form-grid {
   display: grid;

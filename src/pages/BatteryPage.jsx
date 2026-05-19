@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import SavedRecordTableActions from '../components/SavedRecordTableActions'
 import ReportActions from '../components/reporting/ReportActions'
 import { BatteryReportView } from '../components/reporting/ReportLayouts'
 import { useAuth } from '../context/AuthContext'
@@ -15,6 +16,8 @@ import {
   loadReferenceData,
   saveDlrRecord,
 } from '../lib/unifiedDataService'
+import { canWriteInRecordMode, isRecordViewMode, RECORD_MODE } from '../lib/recordMode'
+import { scrollToElement, triggerReportPrint } from '../lib/savedRecordPrint'
 import { resolvePreferredSubstationId } from '../lib/uiPreferences'
 
 const defaultChecklist = {
@@ -49,11 +52,28 @@ function buildCells(count) {
   }))
 }
 
+function recordToBatteryForm(record, batterySets) {
+  return {
+    operationalDate: record.operationalDate,
+    divisionId: batterySets.find((item) => item.id === record.payload?.batterySetId)?.divisionId || '',
+    substationId: record.substationId,
+    batterySetId: record.payload?.batterySetId || '',
+    operatorName: record.payload?.operatorName || '',
+    inChargeName: record.payload?.inChargeName || '',
+    remark: record.payload?.remark || '',
+    checklist: { ...defaultChecklist, ...(record.payload?.checklist || {}) },
+    cells: record.payload?.cells?.length
+      ? record.payload.cells.map((c) => ({ ...c }))
+      : buildCells(24),
+  }
+}
+
 export default function BatteryPage() {
-  const { profile, canCreateModule, canEditModule, canDeleteModule } = useAuth()
+  const { profile, canCreateModule, canEditModule, canDeleteModule, canViewModule } = useAuth()
   const canCreateBattery = canCreateModule('battery')
   const canEditBattery = canEditModule('battery')
   const canDeleteBattery = canDeleteModule('battery')
+  const canViewBattery = canViewModule('battery')
   const documentRef = useRef(null)
   const reportActionsRef = useRef(null)
   const [settings, setSettings] = useState(getSettingsBundle())
@@ -62,7 +82,14 @@ export default function BatteryPage() {
   const [batterySets, setBatterySets] = useState(listMasterRecords('batterySets', { profile }))
   const [records, setRecords] = useState(listDlrRecords({ moduleName: 'battery', profile }))
   const [selectedRecordId, setSelectedRecordId] = useState('')
-  const canWriteCurrentRecord = selectedRecordId ? canEditBattery : canCreateBattery
+  const [recordMode, setRecordMode] = useState(RECORD_MODE.CREATE)
+  const canWriteCurrentRecord = canWriteInRecordMode(
+    recordMode,
+    canCreateBattery,
+    canEditBattery,
+    selectedRecordId,
+  )
+  const isViewingRecord = isRecordViewMode(recordMode)
   const [form, setForm] = useState({
     operationalDate: formatIsoDate(new Date()),
     divisionId: '',
@@ -173,6 +200,7 @@ export default function BatteryPage() {
       }, profile)
       setRecords(await loadDlrRecords({ moduleName: 'battery', profile }))
       setSelectedRecordId(saved.id)
+      setRecordMode(RECORD_MODE.EDIT)
       setStatus('Battery record saved.')
       setError('')
       alertDetailSaved()
@@ -182,6 +210,31 @@ export default function BatteryPage() {
     }
   }
 
+  function applyRecordToForm(record) {
+    setSelectedRecordId(record.id)
+    setForm(recordToBatteryForm(record, batterySets))
+  }
+
+  function viewRecord(record) {
+    if (!canViewBattery) {
+      setError('Current role sathi battery record view access nahi.')
+      setStatus('')
+      return
+    }
+
+    applyRecordToForm(record)
+    setRecordMode(RECORD_MODE.VIEW)
+    setStatus('')
+    setError('')
+    scrollToElement('battery-entry-block')
+  }
+
+  function closeRecordView() {
+    setRecordMode(RECORD_MODE.CREATE)
+    setSelectedRecordId('')
+    setStatus('')
+  }
+
   function editRecord(record) {
     if (!canEditBattery) {
       setError('Current role sathi battery record edit access nahi.')
@@ -189,20 +242,9 @@ export default function BatteryPage() {
       return
     }
 
-    setSelectedRecordId(record.id)
-    setForm({
-      operationalDate: record.operationalDate,
-      divisionId: batterySets.find((item) => item.id === record.payload?.batterySetId)?.divisionId || '',
-      substationId: record.substationId,
-      batterySetId: record.payload?.batterySetId || '',
-      operatorName: record.payload?.operatorName || '',
-      inChargeName: record.payload?.inChargeName || '',
-      remark: record.payload?.remark || '',
-      checklist: { ...defaultChecklist, ...(record.payload?.checklist || {}) },
-      cells: record.payload?.cells?.length
-        ? record.payload.cells.map((c) => ({ ...c }))
-        : buildCells(24),
-    })
+    setRecordMode(RECORD_MODE.EDIT)
+    applyRecordToForm(record)
+    scrollToElement('battery-entry-block')
   }
 
   async function deleteRecord(recordId) {
@@ -214,7 +256,10 @@ export default function BatteryPage() {
 
     await deleteDlrRecord(recordId, profile)
     setRecords(await loadDlrRecords({ moduleName: 'battery', profile }))
-    if (selectedRecordId === recordId) setSelectedRecordId('')
+    if (selectedRecordId === recordId) {
+      setSelectedRecordId('')
+      setRecordMode(RECORD_MODE.CREATE)
+    }
   }
 
   function loadLatestBatteryRecord() {
@@ -357,13 +402,34 @@ export default function BatteryPage() {
         </div>
       </section>
 
-      <section className="content-card report-surface-card workspace-primary-panel">
+      <section
+        id="battery-entry-block"
+        className="content-card report-surface-card workspace-primary-panel"
+      >
         <div className="section-heading">
           <div>
             <p className="eyebrow">Entry</p>
             <h2>Weekly battery maintenance record</h2>
           </div>
         </div>
+
+        {isViewingRecord ? (
+          <div className="saved-record-view-banner">
+            <p className="muted-copy">Viewing saved record (read-only)</p>
+            <div className="saved-record-view-banner-actions">
+              <button
+                type="button"
+                className="ghost-light-button small-button"
+                onClick={() => triggerReportPrint(reportActionsRef)}
+              >
+                Print
+              </button>
+              <button type="button" className="ghost-light-button small-button" onClick={closeRecordView}>
+                Close
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         {/* Meta fields */}
         <div className="details-grid dlr-entry-grid">
@@ -571,24 +637,14 @@ export default function BatteryPage() {
                   <td>{batterySets.find((item) => item.id === record.payload?.batterySetId)?.name || '-'}</td>
                   <td>{record.payload?.cells?.length || 0}</td>
                   <td>
-                    <div className="table-actions">
-                      <button
-                        type="button"
-                        className="ghost-light-button small-button"
-                        onClick={() => editRecord(record)}
-                        disabled={!canEditBattery}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="danger-button small-button"
-                        onClick={() => deleteRecord(record.id)}
-                        disabled={!canDeleteBattery}
-                      >
-                        Delete
-                      </button>
-                    </div>
+                    <SavedRecordTableActions
+                      onView={() => viewRecord(record)}
+                      onEdit={() => editRecord(record)}
+                      onDelete={() => deleteRecord(record.id)}
+                      disableView={!canViewBattery}
+                      disableEdit={!canEditBattery}
+                      disableDelete={!canDeleteBattery}
+                    />
                   </td>
                 </tr>
               ))}

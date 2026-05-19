@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import SavedRecordDetailGrid from '../components/SavedRecordDetailGrid'
+import SavedRecordTableActions from '../components/SavedRecordTableActions'
+import SavedRecordViewModal from '../components/SavedRecordViewModal'
 import ReportActions from '../components/reporting/ReportActions'
 import { FaultReportView } from '../components/reporting/ReportLayouts'
 import { useAuth } from '../context/AuthContext'
@@ -20,6 +23,7 @@ import {
   loadReferenceData,
   saveDlrRecord,
 } from '../lib/unifiedDataService'
+import { triggerReportPrint } from '../lib/savedRecordPrint'
 import { resolvePreferredSubstationId } from '../lib/uiPreferences'
 
 const blankForm = {
@@ -36,11 +40,14 @@ const blankForm = {
 const faultTypePresets = ['LS', 'SD', 'OC', 'EF', 'BD', 'Tripping']
 
 export default function FaultsPage() {
-  const { profile, canCreateModule, canDeleteModule } = useAuth()
+  const { profile, canCreateModule, canDeleteModule, canViewModule } = useAuth()
   const canCreateFaults = canCreateModule('faults')
   const canDeleteFaults = canDeleteModule('faults')
+  const canViewFaults = canViewModule('faults')
   const documentRef = useRef(null)
   const reportActionsRef = useRef(null)
+  const viewDocumentRef = useRef(null)
+  const viewReportActionsRef = useRef(null)
   const [settings, setSettings] = useState(getSettingsBundle())
   const [referenceData, setReferenceData] = useState({
     substations: [],
@@ -49,6 +56,7 @@ export default function FaultsPage() {
   const [feeders, setFeeders] = useState(listMasterRecords('feeders', { profile }))
   const [records, setRecords] = useState(listDlrRecords({ moduleName: 'fault', profile }))
   const [form, setForm] = useState(blankForm)
+  const [viewingRecord, setViewingRecord] = useState(null)
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
 
@@ -99,6 +107,22 @@ export default function FaultsPage() {
     feeders,
     filterDate: form.operationalDate,
   })
+
+  const viewSubstation = referenceData.substations.find(
+    (item) => item.id === viewingRecord?.substationId,
+  )
+  const viewReport = useMemo(() => {
+    if (!viewingRecord) {
+      return null
+    }
+    return buildFaultReport({
+      companyProfile: settings.companyProfile,
+      substation: viewSubstation,
+      records: [viewingRecord],
+      feeders,
+      filterDate: viewingRecord.operationalDate,
+    })
+  }, [feeders, settings.companyProfile, viewSubstation, viewingRecord])
   const faultDurationMinutes = useMemo(
     () => getDurationBetweenTimes(form.fromTime, form.toTime),
     [form.fromTime, form.toTime],
@@ -186,6 +210,22 @@ export default function FaultsPage() {
     window.requestAnimationFrame(() => {
       reportActionsRef.current?.querySelector(`[data-report-action="${actionName}"]`)?.click()
     })
+  }
+
+  function viewRecord(record) {
+    if (!canViewFaults) {
+      setError('Current role sathi fault record view access nahi.')
+      setStatus('')
+      return
+    }
+
+    setViewingRecord(record)
+    setStatus('')
+    setError('')
+  }
+
+  function closeViewRecord() {
+    setViewingRecord(null)
   }
 
   async function deleteRecord(recordId) {
@@ -547,14 +587,13 @@ export default function FaultsPage() {
                   <td>{record.payload?.cause || '-'}</td>
                   <td>{record.payload?.remark || '-'}</td>
                   <td>
-                    <button
-                      type="button"
-                      className="danger-button small-button"
-                      onClick={() => deleteRecord(record.id)}
-                      disabled={!canDeleteFaults}
-                    >
-                      Delete
-                    </button>
+                    <SavedRecordTableActions
+                      onView={() => viewRecord(record)}
+                      onDelete={() => deleteRecord(record.id)}
+                      showEdit={false}
+                      disableView={!canViewFaults}
+                      disableDelete={!canDeleteFaults}
+                    />
                   </td>
                 </tr>
               ))}
@@ -594,6 +633,59 @@ export default function FaultsPage() {
           footerText={settings.companyProfile.reportFooter}
         />
       </section>
+
+      <SavedRecordViewModal
+        open={Boolean(viewingRecord && viewReport)}
+        title="Fault entry (read-only)"
+        onClose={closeViewRecord}
+        onPrint={() => triggerReportPrint(viewReportActionsRef)}
+        printPanel={
+          viewReport ? (
+            <>
+              <div ref={viewReportActionsRef}>
+                <ReportActions
+                  documentRef={viewDocumentRef}
+                  filenameBase={`fault-${viewingRecord?.operationalDate || 'record'}`}
+                  orientation={viewReport.orientation}
+                  jsonData={viewReport}
+                  csvRows={viewReport.rows}
+                  workbookSheets={[{ name: viewReport.title, rows: viewReport.rows }]}
+                />
+              </div>
+              <FaultReportView
+                documentRef={viewDocumentRef}
+                report={viewReport}
+                footerText={settings.companyProfile.reportFooter}
+              />
+            </>
+          ) : null
+        }
+      >
+        {viewingRecord ? (
+          <SavedRecordDetailGrid
+            fields={[
+              { label: 'Date', value: viewingRecord.operationalDate },
+              {
+                label: 'Substation',
+                value: viewSubstation?.name || viewingRecord.substationId,
+              },
+              {
+                label: 'Feeder',
+                value: feeders.find((item) => item.id === viewingRecord.payload?.feederId)?.name,
+              },
+              { label: 'From', value: resolveTimeRange(viewingRecord.payload || {}).fromTime },
+              { label: 'To', value: resolveTimeRange(viewingRecord.payload || {}).toTime },
+              {
+                label: 'Duration',
+                value: resolveTimeRange(viewingRecord.payload || {}).durationLabel,
+              },
+              { label: 'Fault type', value: viewingRecord.payload?.faultType },
+              { label: 'Cause', value: viewingRecord.payload?.cause },
+              { label: 'Remark', value: viewingRecord.payload?.remark },
+            ]}
+          />
+        ) : null}
+      </SavedRecordViewModal>
     </div>
   )
 }

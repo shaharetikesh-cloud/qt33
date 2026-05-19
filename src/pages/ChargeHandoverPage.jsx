@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import SavedRecordTableActions from '../components/SavedRecordTableActions'
 import ReportActions from '../components/reporting/ReportActions'
 import { ChargeHandoverReportView } from '../components/reporting/ReportLayouts'
 import { useAuth } from '../context/AuthContext'
@@ -14,6 +15,8 @@ import {
   loadReferenceData,
   saveDlrRecord,
 } from '../lib/unifiedDataService'
+import { canWriteInRecordMode, isRecordViewMode, RECORD_MODE } from '../lib/recordMode'
+import { scrollToElement, triggerReportPrint } from '../lib/savedRecordPrint'
 import { resolvePreferredSubstationId } from '../lib/uiPreferences'
 
 const blankForm = {
@@ -28,11 +31,26 @@ const blankForm = {
   remark: '',
 }
 
+function recordToHandoverForm(record) {
+  return {
+    operationalDate: record.operationalDate,
+    substationId: record.substationId,
+    shift: record.payload?.shift || 'Morning',
+    outgoingOperator: record.payload?.outgoingOperator || '',
+    incomingOperator: record.payload?.incomingOperator || '',
+    inChargeName: record.payload?.inChargeName || '',
+    chargeDetails: record.payload?.chargeDetails || '',
+    pendingItems: record.payload?.pendingItems || '',
+    remark: record.payload?.remark || '',
+  }
+}
+
 export default function ChargeHandoverPage() {
-  const { profile, canCreateModule, canEditModule, canDeleteModule } = useAuth()
+  const { profile, canCreateModule, canEditModule, canDeleteModule, canViewModule } = useAuth()
   const canCreateHandover = canCreateModule('charge_handover')
   const canEditHandover = canEditModule('charge_handover')
   const canDeleteHandover = canDeleteModule('charge_handover')
+  const canViewHandover = canViewModule('charge_handover')
   const documentRef = useRef(null)
   const reportActionsRef = useRef(null)
   const [settings, setSettings] = useState(getSettingsBundle())
@@ -43,7 +61,14 @@ export default function ChargeHandoverPage() {
   const [records, setRecords] = useState(listDlrRecords({ moduleName: 'charge_handover', profile }))
   const [form, setForm] = useState(blankForm)
   const [selectedRecordId, setSelectedRecordId] = useState('')
-  const canWriteCurrentRecord = selectedRecordId ? canEditHandover : canCreateHandover
+  const [recordMode, setRecordMode] = useState(RECORD_MODE.CREATE)
+  const canWriteCurrentRecord = canWriteInRecordMode(
+    recordMode,
+    canCreateHandover,
+    canEditHandover,
+    selectedRecordId,
+  )
+  const isViewingRecord = isRecordViewMode(recordMode)
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
 
@@ -140,6 +165,7 @@ export default function ChargeHandoverPage() {
 
       setRecords(await loadDlrRecords({ moduleName: 'charge_handover', profile }))
       setSelectedRecordId(saved.id)
+      setRecordMode(RECORD_MODE.EDIT)
       setStatus('Charge handover saved.')
       setError('')
       alertDetailSaved()
@@ -149,6 +175,31 @@ export default function ChargeHandoverPage() {
     }
   }
 
+  function applyRecordToForm(record) {
+    setSelectedRecordId(record.id)
+    setForm(recordToHandoverForm(record))
+  }
+
+  function viewRecord(record) {
+    if (!canViewHandover) {
+      setError('Current role sathi handover view access nahi.')
+      setStatus('')
+      return
+    }
+
+    applyRecordToForm(record)
+    setRecordMode(RECORD_MODE.VIEW)
+    setStatus('')
+    setError('')
+    scrollToElement('handover-entry-block')
+  }
+
+  function closeRecordView() {
+    setRecordMode(RECORD_MODE.CREATE)
+    setSelectedRecordId('')
+    setStatus('')
+  }
+
   function editRecord(record) {
     if (!canEditHandover) {
       setError('Current role sathi handover edit access nahi.')
@@ -156,18 +207,9 @@ export default function ChargeHandoverPage() {
       return
     }
 
-    setSelectedRecordId(record.id)
-    setForm({
-      operationalDate: record.operationalDate,
-      substationId: record.substationId,
-      shift: record.payload?.shift || 'Morning',
-      outgoingOperator: record.payload?.outgoingOperator || '',
-      incomingOperator: record.payload?.incomingOperator || '',
-      inChargeName: record.payload?.inChargeName || '',
-      chargeDetails: record.payload?.chargeDetails || '',
-      pendingItems: record.payload?.pendingItems || '',
-      remark: record.payload?.remark || '',
-    })
+    setRecordMode(RECORD_MODE.EDIT)
+    applyRecordToForm(record)
+    scrollToElement('handover-entry-block')
   }
 
   async function deleteRecord(recordId) {
@@ -181,6 +223,7 @@ export default function ChargeHandoverPage() {
     setRecords(await loadDlrRecords({ moduleName: 'charge_handover', profile }))
     if (selectedRecordId === recordId) {
       setSelectedRecordId('')
+      setRecordMode(RECORD_MODE.CREATE)
     }
   }
 
@@ -331,7 +374,27 @@ export default function ChargeHandoverPage() {
         </div>
       </section>
 
-      <section className="content-card report-surface-card workspace-primary-panel">
+      <section
+        id="handover-entry-block"
+        className="content-card report-surface-card workspace-primary-panel"
+      >
+        {isViewingRecord ? (
+          <div className="saved-record-view-banner">
+            <p className="muted-copy">Viewing saved record (read-only)</p>
+            <div className="saved-record-view-banner-actions">
+              <button
+                type="button"
+                className="ghost-light-button small-button"
+                onClick={() => triggerReportPrint(reportActionsRef)}
+              >
+                Print
+              </button>
+              <button type="button" className="ghost-light-button small-button" onClick={closeRecordView}>
+                Close
+              </button>
+            </div>
+          </div>
+        ) : null}
         <div className="details-grid dlr-entry-grid">
           <div>
             <label htmlFor="handover-date">Date</label>
@@ -537,24 +600,14 @@ export default function ChargeHandoverPage() {
                   <td>{record.payload?.outgoingOperator || '-'}</td>
                   <td>{record.payload?.incomingOperator || '-'}</td>
                   <td>
-                    <div className="table-actions">
-                      <button
-                        type="button"
-                        className="ghost-light-button small-button"
-                        onClick={() => editRecord(record)}
-                        disabled={!canEditHandover}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="danger-button small-button"
-                        onClick={() => deleteRecord(record.id)}
-                        disabled={!canDeleteHandover}
-                      >
-                        Delete
-                      </button>
-                    </div>
+                    <SavedRecordTableActions
+                      onView={() => viewRecord(record)}
+                      onEdit={() => editRecord(record)}
+                      onDelete={() => deleteRecord(record.id)}
+                      disableView={!canViewHandover}
+                      disableEdit={!canEditHandover}
+                      disableDelete={!canDeleteHandover}
+                    />
                   </td>
                 </tr>
               ))}

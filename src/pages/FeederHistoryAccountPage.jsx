@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
+import SavedRecordDetailGrid from '../components/SavedRecordDetailGrid'
+import SavedRecordTableActions from '../components/SavedRecordTableActions'
+import SavedRecordViewModal from '../components/SavedRecordViewModal'
+import ReportActions from '../components/reporting/ReportActions'
+import { MaintenanceReportView } from '../components/reporting/ReportLayouts'
 import { useAuth } from '../context/AuthContext'
+import { formatIsoDate } from '../lib/dateUtils'
 import {
   MAINTENANCE_TYPES,
   applyMaintenanceHistoryFilters,
@@ -7,18 +13,21 @@ import {
   readAssetMasterRecords,
   summarizeMaintenanceRows,
 } from '../lib/maintenanceLinking'
+import { useMaintenanceDlrRecordView } from '../lib/maintenanceRecordView'
+import { triggerReportPrint } from '../lib/savedRecordPrint'
+import { resolveTimeRange } from '../lib/timeRange'
 import {
   listDlrRecords,
   listMasterRecords,
   loadDlrRecords,
   loadReferenceData,
 } from '../lib/unifiedDataService'
-import { formatIsoDate } from '../lib/dateUtils'
 
 const todayIso = formatIsoDate(new Date())
 
 export default function FeederHistoryAccountPage() {
-  const { profile } = useAuth()
+  const { profile, canViewModule } = useAuth()
+  const canViewMaintenance = canViewModule('maintenance')
   const [referenceData, setReferenceData] = useState({ substations: [] })
   const [feeders, setFeeders] = useState([])
   const [assets, setAssets] = useState([])
@@ -48,6 +57,9 @@ export default function FeederHistoryAccountPage() {
     }
   }, [profile])
 
+  const feederById = useMemo(() => new Map(feeders.map((item) => [item.id, item])), [feeders])
+  const assetById = useMemo(() => new Map(assets.map((item) => [item.id, item])), [assets])
+
   const visibleSubstationIds = useMemo(
     () => new Set((referenceData.substations || []).map((item) => item.id)),
     [referenceData.substations],
@@ -72,6 +84,20 @@ export default function FeederHistoryAccountPage() {
   const feederAssets = scopedAssets.filter((item) =>
     filters.feederId ? item.feederId === filters.feederId : true,
   )
+
+  const {
+    viewingRecord,
+    viewReport,
+    viewDocumentRef,
+    viewReportActionsRef,
+    openRowView,
+    closeRowView,
+    viewSubstation,
+    settings,
+  } = useMaintenanceDlrRecordView({
+    records,
+    substations: referenceData.substations || [],
+  })
 
   return (
     <div className="page-stack">
@@ -187,7 +213,7 @@ export default function FeederHistoryAccountPage() {
       <section className="content-card">
         <div className="section-heading">
           <div>
-            <p className="eyebrow">Read only</p>
+            <p className="eyebrow">Saved records</p>
             <h2>Maintenance entries</h2>
           </div>
         </div>
@@ -203,6 +229,7 @@ export default function FeederHistoryAccountPage() {
                 <th>Part name</th>
                 <th>Remark</th>
                 <th>Done by</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -216,17 +243,89 @@ export default function FeederHistoryAccountPage() {
                   <td>{row.partName || '-'}</td>
                   <td>{row.remark || row.workDetail || '-'}</td>
                   <td>{row.doneBy || '-'}</td>
+                  <td>
+                    <SavedRecordTableActions
+                      onView={() => openRowView(row)}
+                      showEdit={false}
+                      showDelete={false}
+                      disableView={!canViewMaintenance}
+                    />
+                  </td>
                 </tr>
               ))}
               {!feederRows.length ? (
                 <tr>
-                  <td colSpan={8}>No linked maintenance entries found.</td>
+                  <td colSpan={9}>No linked maintenance entries found.</td>
                 </tr>
               ) : null}
             </tbody>
           </table>
         </div>
       </section>
+
+      <SavedRecordViewModal
+        open={Boolean(viewingRecord && viewReport)}
+        title="Feeder maintenance entry (read-only)"
+        onClose={closeRowView}
+        onPrint={() => triggerReportPrint(viewReportActionsRef)}
+        printPanel={
+          viewReport ? (
+            <>
+              <div ref={viewReportActionsRef}>
+                <ReportActions
+                  documentRef={viewDocumentRef}
+                  filenameBase={`feeder-maintenance-${viewingRecord?.operationalDate || 'record'}`}
+                  orientation={viewReport.orientation}
+                  jsonData={viewReport}
+                  csvRows={viewReport.rows}
+                  workbookSheets={[{ name: viewReport.title, rows: viewReport.rows }]}
+                />
+              </div>
+              <MaintenanceReportView
+                documentRef={viewDocumentRef}
+                report={viewReport}
+                footerText={settings.companyProfile.reportFooter}
+              />
+            </>
+          ) : null
+        }
+      >
+        {viewingRecord ? (
+          <SavedRecordDetailGrid
+            fields={[
+              { label: 'Date', value: viewingRecord.operationalDate },
+              {
+                label: 'Substation',
+                value: viewSubstation?.name || viewingRecord.substationId,
+              },
+              {
+                label: 'Feeder',
+                value: feederById.get(viewingRecord.payload?.feederId || '')?.name,
+              },
+              {
+                label: 'Asset',
+                value: assetById.get(viewingRecord.payload?.assetId || '')?.name
+                  || viewingRecord.payload?.assetName,
+              },
+              { label: 'Type', value: viewingRecord.payload?.maintenanceType },
+              { label: 'From', value: resolveTimeRange(viewingRecord.payload || {}).fromTime },
+              { label: 'To', value: resolveTimeRange(viewingRecord.payload || {}).toTime },
+              {
+                label: 'Duration',
+                value: resolveTimeRange(viewingRecord.payload || {}).durationLabel,
+              },
+              {
+                label: 'Part changed',
+                value: viewingRecord.payload?.partChanged ? 'Yes' : 'No',
+              },
+              { label: 'Part name', value: viewingRecord.payload?.partName },
+              { label: 'Work detail', value: viewingRecord.payload?.workDetail },
+              { label: 'Remark', value: viewingRecord.payload?.remark },
+              { label: 'Done by', value: viewingRecord.payload?.doneBy },
+            ]}
+          />
+        ) : null}
+      </SavedRecordViewModal>
     </div>
   )
 }
