@@ -1,5 +1,8 @@
-/** Shipped build marker — bump when deploying user-create / substation fixes. */
-export const BUILD_COMMIT = 'no-auto-profile-create-on-login-fix'
+/** Shipped build marker — bump when deploying web or offline releases. */
+export const BUILD_COMMIT =
+  import.meta.env.MODE === 'offline'
+    ? 'offline-saved-record-view-print-actions-fix'
+    : 'web-login-intro-qt33-setup-guide-fix'
 
 export const BUILD_MARKER = `Build commit: ${BUILD_COMMIT}`
 

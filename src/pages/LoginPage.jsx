@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { consumeAccountDeletionSuccessMessage } from '../lib/accountDeletion'
-import { isLocalSqlMode } from '../lib/runtimeConfig'
+import { isLocalSqlMode, isOfflineLocalSingleUserProfile } from '../lib/runtimeConfig'
 import { supabaseConfigError } from '../lib/supabase'
 import { firebaseConfigError } from '../lib/firebase'
 import Qt33OffsiteBrand from '../components/ui/Qt33OffsiteBrand'
@@ -194,9 +194,18 @@ export default function LoginPage() {
       <section className="auth-side-panel">
         <Qt33OffsiteBrand variant="login" />
         <p className="eyebrow">{backendLabel} Access Layer</p>
-        <h1 className="login-intro-title">QT33.in — 33 KV Substation Record Management</h1>
+        {isOfflineLocalSingleUserProfile ? (
+          <>
+            <h1>QT33</h1>
+            <p className="muted-copy">
+              Local offline workspace — login screen connected mode sathi aahe.
+            </p>
+          </>
+        ) : (
+          <>
+            <h1 className="login-intro-title">QT33.in — 33 KV Substation Record Management</h1>
 
-        <div className="login-setup-steps" aria-label="Setup flow">
+            <div className="login-setup-steps" aria-label="Setup flow">
           {SETUP_FLOW_STEPS.map((item) => (
             <span key={item.step} className="login-setup-step-pill">
               <span className="login-setup-step-number">Step {item.step}</span>
@@ -229,7 +238,9 @@ export default function LoginPage() {
               <p>{card.body}</p>
             </article>
           ))}
-        </div>
+            </div>
+          </>
+        )}
 
       </section>
 
