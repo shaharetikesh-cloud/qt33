@@ -663,6 +663,10 @@ export async function stabilizeSyncForProfile(profile) {
     }
 
     loginStabilized = true
+
+    const { bootstrapCloudWorkspaceForProfile } = await import('./cloudBootstrap')
+    await bootstrapCloudWorkspaceForProfile(profile, { force: false })
+
     clearSyncPause()
     cloudSyncAvailable = null
     cloudProbeAuthBackoffUntil = 0

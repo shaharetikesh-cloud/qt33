@@ -14,7 +14,7 @@ import {
   navigationGroups,
 } from '../config/navigation'
 import { useAuth } from '../context/AuthContext'
-import { loadReferenceData } from '../lib/unifiedDataService'
+import { loadReferenceData, refreshFromCloudForProfile } from '../lib/unifiedDataService'
 import {
   getNavigationGroupState,
   getPreferredSubstationId,
@@ -151,6 +151,7 @@ export default function AppShell() {
   const [manualSyncNote, setManualSyncNote] = useState('')
   const [forceSyncBusy, setForceSyncBusy] = useState(false)
   const [repairSyncBusy, setRepairSyncBusy] = useState(false)
+  const [cloudRefreshBusy, setCloudRefreshBusy] = useState(false)
   const showRepairImportSync =
     syncState.pauseReason === 'RLS_403' || syncState.pauseReason === 'AUTH_403'
 
@@ -255,10 +256,48 @@ export default function AppShell() {
 
     void bootstrap()
 
+    function handleCloudBootstrapComplete() {
+      if (!active) {
+        return
+      }
+      void bootstrap()
+    }
+
+    window.addEventListener('qt33-cloud-bootstrap-complete', handleCloudBootstrapComplete)
+
     return () => {
       active = false
+      window.removeEventListener('qt33-cloud-bootstrap-complete', handleCloudBootstrapComplete)
     }
   }, [preferredSubstationId, profile])
+
+  async function handleRefreshFromCloud() {
+    if (cloudRefreshBusy || !profile) {
+      return
+    }
+    setCloudRefreshBusy(true)
+    setReferenceError('')
+    try {
+      const bundle = await refreshFromCloudForProfile(profile)
+      setSubstations(bundle.substations || [])
+      if (!bundle.substations?.length && profile?.substation_id) {
+        setReferenceError(
+          'Cloud refresh finished but substation is still empty. Check profile substation mapping.',
+        )
+      } else {
+        setReferenceError('')
+      }
+      setManualSyncNote(
+        bundle.substations?.length
+          ? `Refreshed from cloud (${bundle.substations.length} substation(s)).`
+          : 'Cloud refresh completed.',
+      )
+    } catch (error) {
+      setReferenceError(error?.message || 'Refresh from cloud failed.')
+    } finally {
+      setCloudRefreshBusy(false)
+    }
+  }
 
   useEffect(() => {
     if (!isOfflineLocalSingleUserProfile) {
@@ -683,6 +722,15 @@ export default function AppShell() {
                 title="Manual sync now"
               >
                 {manualSyncBusy || syncState.syncing ? 'Syncing...' : 'Sync now'}
+              </button>
+              <button
+                type="button"
+                className="ghost-light-button small-button"
+                onClick={() => void handleRefreshFromCloud()}
+                disabled={!syncState.online || cloudRefreshBusy || !profile}
+                title="Pull substation and records from cloud into local cache"
+              >
+                {cloudRefreshBusy ? 'Refreshing...' : 'Refresh From Cloud'}
               </button>
               {showRepairImportSync ? (
                 <button

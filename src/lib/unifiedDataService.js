@@ -48,6 +48,7 @@ import {
   validateBackupSnapshot,
   wrapBackupSnapshot,
 } from './backupRestore'
+import { bootstrapCloudWorkspaceForProfile } from './cloudBootstrap'
 import { repairPendingImportOwnership, resolveSubstationNameForProfile } from './importOwnershipRepair'
 import { isProfileSyncReady, stabilizeSyncForProfile } from './syncEngine'
 
@@ -652,6 +653,12 @@ function isNoticeVisibleForProfile(notice, profile) {
   return noticeSubstationId ? allowedSubstationIds.includes(noticeSubstationId) : false
 }
 
+export async function refreshFromCloudForProfile(profile) {
+  const { refreshFromCloudForProfile: refresh } = await import('./cloudBootstrap')
+  const result = await refresh(profile)
+  return loadReferenceData(profile)
+}
+
 export async function loadReferenceData(profile) {
   const cached = readReferenceCache()
   let substations = cached.substations || []
@@ -659,13 +666,31 @@ export async function loadReferenceData(profile) {
 
   if (isLocalSqlMode) {
     try {
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.onLine &&
+        profile?.substation_id &&
+        !(cached.substations || []).length
+      ) {
+        await bootstrapCloudWorkspaceForProfile(profile)
+      }
+
       const [substationRows, employeeRows, config] = await Promise.all([
         localListSubstations({ actor: profile }),
         localListEmployees({ actor: profile }),
         localGetWorkspaceConfig(),
       ])
 
-      substations = substationRows
+      if (
+        navigator.onLine &&
+        profile?.substation_id &&
+        !substationRows.length
+      ) {
+        await bootstrapCloudWorkspaceForProfile(profile, { force: true })
+        substations = await localListSubstations({ actor: profile })
+      } else {
+        substations = substationRows
+      }
       employees = employeeRows
       writeMasters({
         ...cloneValue(defaultMasterCollections),

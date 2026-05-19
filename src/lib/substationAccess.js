@@ -89,9 +89,9 @@ export function getAllowedSubstationIdsForUser({
       .filter((substation) => isOwnedBySubstationAdmin(substation, ids))
       .map((substation) => toId(substation?.id))
       .filter(Boolean)
-    // Business rule: substation admins can access only self-created/owned substations.
-    // Explicit user mappings are for substation users, not admin scope expansion.
-    return Array.from(new Set(ownedSubstations.filter(Boolean)))
+    const assignedSubstation = ids.substationId ? [ids.substationId] : []
+    // Assigned profile substation plus self-created/owned substations.
+    return Array.from(new Set([...assignedSubstation, ...ownedSubstations].filter(Boolean)))
   }
 
   return Array.from(new Set([ids.substationId, ...fromMappings].filter(Boolean)))
