@@ -12,6 +12,7 @@ import { logRuntimeConfigurationStatus } from './lib/runtimeDiagnostics'
 import { isOfflineLocalSingleUserProfile } from './lib/runtimeConfig'
 import { initializeSyncEngine } from './lib/syncEngine'
 import './lib/buildInfo'
+import { logConnectedEnvCheck } from './lib/connectedEnvCheck'
 
 const rootElement = document.getElementById('root')
 let appRoot = null
@@ -125,6 +126,7 @@ async function bootstrapApplication() {
   }
 
   setupGlobalFetchLoadingTracker()
+  logConnectedEnvCheck()
   logRuntimeConfigurationStatus()
   await migrateLegacyLocalScopesToIndexedDb()
   if (!isOfflineLocalSingleUserProfile) {

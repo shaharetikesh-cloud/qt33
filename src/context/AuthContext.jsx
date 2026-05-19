@@ -40,6 +40,10 @@ import {
   isDeletedProfile,
   stashAccountDeletionSuccessMessage,
 } from '../lib/accountDeletion'
+import {
+  logConnectedProfileLookupV3,
+  lookupProfileForAuthenticatedUser,
+} from '../lib/profileLookup'
 
 const AuthContext = createContext(null)
 const OFFLINE_LOCAL_SINGLE_USER_SESSION = {
@@ -71,14 +75,6 @@ function getRedirectUrl() {
   return `${window.location.origin}${window.location.pathname}`
 }
 
-function isBigintTypeMismatch(error) {
-  const message = String(error?.message || '').toLowerCase()
-  return (
-    String(error?.code || '') === '22P02' &&
-    message.includes('invalid input syntax for type bigint')
-  )
-}
-
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
   const [profile, setProfile] = useState(null)
@@ -101,61 +97,54 @@ export function AuthProvider({ children }) {
     setProfileError(isLocalSqlMode ? null : supabaseConfigError)
   }, [])
 
-  const loadSupabaseProfile = useCallback(async (userId) => {
+  const loadSupabaseProfile = useCallback(async (userId, options = {}) => {
     if (!supabase || !userId) {
       setProfile(null)
       return null
     }
 
-    const byFirebaseUid = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('firebase_uid', userId)
-      .maybeSingle()
+    const { profile, debug } = await lookupProfileForAuthenticatedUser(supabase, {
+      uid: userId,
+      email: options.email || '',
+      username: options.username || '',
+    })
 
-    if (byFirebaseUid.error) {
+    logConnectedProfileLookupV3({
+      authUid: userId,
+      firebaseUid: userId,
+      authEmail: options.email || '',
+      loginInput: options.username || options.email || '',
+      attemptedFilters: [
+        'auth_user_id',
+        'firebase_uid',
+        options.email ? 'email' : null,
+        options.username ? 'username' : null,
+      ].filter(Boolean),
+      debug,
+      profile,
+    })
+
+    if (debug.errors?.length && !profile) {
+      const firstError = debug.errors[0]
       setProfile(null)
-      setProfileError(byFirebaseUid.error.message)
+      setProfileError(firstError?.message || 'Profile load failed.')
       return null
     }
 
-    if (byFirebaseUid.data) {
-      setProfile(byFirebaseUid.data)
-      setProfileError(null)
-      return byFirebaseUid.data
-    }
-
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('auth_user_id', userId)
-      .maybeSingle()
-
-    if (isBigintTypeMismatch(error)) {
-      console.warn('[schema:type-mismatch]', {
-        context: 'profiles.auth_user_id lookup',
-        code: String(error?.code || ''),
-        message: String(error?.message || ''),
-      })
+    if (profile && isDeletedProfile(profile)) {
       setProfile(null)
-      setProfileError('Profile schema mismatch detected. Run latest auth_user_id migration.')
+      setProfileError('Ha account delete zala aahe. Login permit nahi.')
       return null
     }
 
-    if (error) {
-      setProfile(null)
-      setProfileError(error.message)
-      return null
-    }
-
-    setProfile(data ?? null)
+    setProfile(profile ?? null)
     setProfileError(
-      data
+      profile
         ? null
-        : 'Profile row sapadli nahi. Admin approval kiwa profile sync pending asu shakte.',
+        : 'Login successful but profile was not found in connected database. Please contact administrator.',
     )
 
-    return data
+    return profile
   }, [])
 
   const syncSupabaseSessionState = useCallback(
@@ -173,7 +162,9 @@ export function AuthProvider({ children }) {
         return
       }
 
-      await loadSupabaseProfile(nextSession.user.id)
+      await loadSupabaseProfile(nextSession.user.id, {
+        email: nextSession.user.email || '',
+      })
     },
     [loadSupabaseProfile],
   )
@@ -533,7 +524,9 @@ export function AuthProvider({ children }) {
       return null
     }
 
-    return loadSupabaseProfile(session.user.id)
+    return loadSupabaseProfile(session.user.id, {
+      email: session.user.email || '',
+    })
   }
 
   async function signOut() {

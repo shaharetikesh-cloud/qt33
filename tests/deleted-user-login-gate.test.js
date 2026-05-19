@@ -54,20 +54,32 @@ test('login gate blocks when deleted_users tombstone matches', async () => {
   )
 })
 
-test('login gate fail-closed when deleted_users query errors', async () => {
+test('login gate continues when deleted_users query errors (profile lookup decides)', async () => {
   const permissionError = {
     data: null,
     error: { message: 'permission denied for table deleted_users', code: '42501' },
   }
   const supabase = mockSupabase([permissionError, permissionError, permissionError, permissionError])
-  await assert.rejects(
-    () =>
-      enforceLoginDeletedUserGate(supabase, {
-        email: 'sawangimha@gmail.com',
-        firebaseUid: 'ZxgkSN2EnOYbFt3jHGoZkRMWuDg1',
-      }),
-    new RegExp(PROFILE_MISSING_LOGIN_MESSAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+  await assert.doesNotReject(() =>
+    enforceLoginDeletedUserGate(supabase, {
+      email: 'sawangimha@gmail.com',
+      firebaseUid: 'ZxgkSN2EnOYbFt3jHGoZkRMWuDg1',
+    }),
   )
+})
+
+test('inspectDeletedUserGate unavailable when deleted_users table missing', async () => {
+  const missingTable = {
+    data: null,
+    error: { message: 'relation "deleted_users" does not exist', code: '42P01' },
+  }
+  const supabase = mockSupabase([missingTable, missingTable, missingTable, missingTable])
+  const gate = await inspectDeletedUserGate(supabase, {
+    email: 'user@example.com',
+    firebaseUid: 'uid-1',
+    authUserId: 'uid-1',
+  })
+  assert.equal(gate.status, 'unavailable')
 })
 
 test('signup gate blocks on tombstone or failed tombstone query', async () => {
@@ -103,7 +115,7 @@ test('localApi login resolve must not auto-insert profiles', () => {
   const localApi = read('src/lib/localApi.js')
   assert.equal(/ensureProfileForFirebaseUser/.test(localApi), false)
   assert.match(localApi, /async function resolveProfileForFirebaseLogin/)
-  assert.match(localApi, /throw new Error\(PROFILE_MISSING_LOGIN_MESSAGE\)/)
+  assert.match(localApi, /assertLoginProfileResolved/)
 
   const resolveBlock = localApi.slice(
     localApi.indexOf('async function resolveProfileForFirebaseLogin'),

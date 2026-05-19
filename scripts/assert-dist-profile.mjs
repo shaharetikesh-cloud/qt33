@@ -16,7 +16,7 @@ const PROFILE_RULES = {
     forbiddenViteMode: 'connected',
   },
   connected: {
-    buildMarker: 'connected-login-sync-icon-home',
+    buildMarker: 'connected-profile-lookup-v3',
     viteMode: 'connected',
     runtimeProfile: 'connected-live-multi-user',
     forbiddenViteMode: 'offline',
@@ -33,37 +33,31 @@ if (!fs.existsSync(assetsDir)) {
   process.exit(1)
 }
 
-const buildInfoFile = fs
-  .readdirSync(assetsDir)
-  .find((name) => name.startsWith('buildInfo-') && name.endsWith('.js'))
+const assetJsFiles = fs.readdirSync(assetsDir).filter((name) => name.endsWith('.js'))
+const bundledText = assetJsFiles
+  .map((name) => fs.readFileSync(path.join(assetsDir, name), 'utf8'))
+  .join('\n')
 
-if (!buildInfoFile) {
-  console.error('[assert-dist-profile] buildInfo chunk not found in dist/assets')
-  process.exit(1)
-}
-
-const buildInfoText = fs.readFileSync(path.join(assetsDir, buildInfoFile), 'utf8')
-const runtimeConfigFile = fs
-  .readdirSync(assetsDir)
-  .find((name) => name.startsWith('runtimeConfig-') && name.endsWith('.js'))
+const buildInfoFile = assetJsFiles.find((name) => name.startsWith('buildInfo-'))
+const runtimeConfigFile = assetJsFiles.find((name) => name.startsWith('runtimeConfig-'))
 const runtimeConfigText = runtimeConfigFile
   ? fs.readFileSync(path.join(assetsDir, runtimeConfigFile), 'utf8')
   : ''
 
 const rules = PROFILE_RULES[expected]
-if (!buildInfoText.includes(rules.buildMarker)) {
-  console.error(`[assert-dist-profile] Expected build marker "${rules.buildMarker}" in ${buildInfoFile}`)
+if (!bundledText.includes(rules.buildMarker)) {
+  console.error(`[assert-dist-profile] Expected build marker "${rules.buildMarker}" in dist/assets`)
   process.exit(1)
 }
 
-if (!buildInfoText.includes(`viteMode:\`${rules.viteMode}\``)) {
-  console.error(`[assert-dist-profile] Expected viteMode ${rules.viteMode} in ${buildInfoFile}`)
+if (!bundledText.includes(`viteMode:\`${rules.viteMode}\``)) {
+  console.error(`[assert-dist-profile] Expected viteMode ${rules.viteMode} in dist/assets`)
   process.exit(1)
 }
 
-if (buildInfoText.includes(`viteMode:\`${rules.forbiddenViteMode}\``)) {
+if (bundledText.includes(`viteMode:\`${rules.forbiddenViteMode}\``)) {
   console.error(
-    `[assert-dist-profile] Forbidden viteMode ${rules.forbiddenViteMode} in ${buildInfoFile}`,
+    `[assert-dist-profile] Forbidden viteMode ${rules.forbiddenViteMode} in dist/assets`,
   )
   process.exit(1)
 }
@@ -85,4 +79,4 @@ if (runtimeConfigText && runtimeConfigText.includes(PROFILE_RULES.connected.runt
   process.exit(1)
 }
 
-console.log(`[assert-dist-profile] OK: ${expected} profile (${buildInfoFile})`)
+console.log(`[assert-dist-profile] OK: ${expected} profile (${buildInfoFile || 'bundled assets'})`)

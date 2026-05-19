@@ -20,8 +20,12 @@ import {
   enforceLoginDeletedUserGate,
   enforceSignupDeletedUserGate,
   ADMIN_DELETED_LOGIN_MESSAGE,
-  PROFILE_MISSING_LOGIN_MESSAGE,
 } from './deletedUsers'
+import {
+  assertLoginProfileResolved,
+  logConnectedProfileLookupV3,
+  lookupProfileForAuthenticatedUser,
+} from './profileLookup'
 import { firebaseAuth } from './firebase'
 import { firebaseApp } from './firebase'
 import { isOfflineLocalSingleUserProfile } from './runtimeConfig'
@@ -122,32 +126,6 @@ async function invokeAdminFunction(name, payload) {
   return data || {}
 }
 
-async function getProfileByFirebaseUid(uid) {
-  const byFirebase = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('firebase_uid', uid)
-    .maybeSingle()
-  if (byFirebase.error) {
-    return byFirebase
-  }
-  if (byFirebase.data) {
-    return byFirebase
-  }
-  const byAuthUser = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('auth_user_id', uid)
-    .maybeSingle()
-  if (isBigintTypeMismatch(byAuthUser.error)) {
-    logColumnTypeMismatch('profiles.auth_user_id lookup', byAuthUser.error, {
-      lookup: 'auth_user_id',
-    })
-    return { data: null, error: null }
-  }
-  return byAuthUser
-}
-
 function normalizeRole(role) {
   const normalized = String(role || '').trim().toLowerCase()
   if (normalized === 'super_admin' || normalized === 'substation_admin') {
@@ -226,40 +204,48 @@ async function signOutFirebaseSession() {
   }
 }
 
-async function findExistingProfileForFirebaseLogin(user) {
-  const { data, error } = await getProfileByFirebaseUid(user.uid)
-  if (error) {
-    throw error
-  }
-  return data || null
-}
-
 async function resolveProfileForFirebaseLogin(user, options = {}) {
   if (!supabase || !user?.uid) {
     return null
   }
 
   const email = String(options.email || user.email || '').trim().toLowerCase()
+  const username = String(options.username || '').trim().toLowerCase()
 
   await enforceLoginDeletedUserGate(supabase, {
     email,
     firebaseUid: user.uid,
     authUserId: user.uid,
-    username: options.username,
+    username,
   })
 
-  const profile = await findExistingProfileForFirebaseLogin(user)
-  if (!profile) {
-    await signOutFirebaseSession()
-    throw new Error(PROFILE_MISSING_LOGIN_MESSAGE)
-  }
+  const { profile, debug } = await lookupProfileForAuthenticatedUser(supabase, {
+    uid: user.uid,
+    email,
+    username,
+  })
 
-  if (isDeletedProfileRow(profile)) {
-    await signOutFirebaseSession()
-    throw new Error(ADMIN_DELETED_LOGIN_MESSAGE)
-  }
+  logConnectedProfileLookupV3({
+    authUid: user.uid,
+    firebaseUid: user.uid,
+    authEmail: email,
+    loginInput: username || email,
+    attemptedFilters: [
+      user.uid ? 'auth_user_id' : null,
+      user.uid ? 'firebase_uid' : null,
+      email ? 'email' : null,
+      username ? 'username' : null,
+    ].filter(Boolean),
+    debug,
+    profile,
+  })
 
-  return profile
+  try {
+    return assertLoginProfileResolved(profile, debug)
+  } catch (error) {
+    await signOutFirebaseSession()
+    throw error
+  }
 }
 
 async function applySubstationAdminSessionRepair(profile) {

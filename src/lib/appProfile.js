@@ -27,7 +27,7 @@ export const useLauncherHomeLayout = isOfflineAppProfile || isConnectedAppProfil
 export const BUILD_MARKER_ID = isOfflineAppProfile
   ? 'offline-no-login-icon-home'
   : isConnectedAppProfile
-    ? 'connected-login-sync-icon-home'
+    ? 'connected-profile-lookup-v3'
     : 'web-standard-dashboard'
 
 export const runtimeProfile = runtimeProfileEnv

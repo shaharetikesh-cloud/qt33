@@ -4,8 +4,11 @@ export const ADMIN_DELETED_LOGIN_MESSAGE =
 export const ADMIN_DELETED_SIGNUP_MESSAGE =
   'This email was deleted by admin. Contact administrator to restore access.'
 
+/** @deprecated use PROFILE_NOT_FOUND_LOGIN_MESSAGE */
 export const PROFILE_MISSING_LOGIN_MESSAGE =
-  'Profile not found or account deleted. Contact administrator.'
+  'Login successful but profile was not found in connected database. Please contact administrator.'
+
+export const PROFILE_NOT_FOUND_LOGIN_MESSAGE = PROFILE_MISSING_LOGIN_MESSAGE
 
 /**
  * Fail-closed tombstone lookup for login/bootstrap.
@@ -66,10 +69,24 @@ export async function inspectDeletedUserGate(supabase, criteria = {}) {
   }
 
   if (successCount === 0) {
+    const onlyMissingTable = errors.every((error) => isMissingDeletedUsersRelation(error))
+    if (onlyMissingTable) {
+      return { status: 'unavailable', reason: 'deleted_users_table_missing', errors }
+    }
     return { status: 'check_failed', reason: 'deleted_users_query_failed', errors }
   }
 
   return { status: 'clear' }
+}
+
+function isMissingDeletedUsersRelation(error) {
+  const code = String(error?.code || '')
+  const message = String(error?.message || '').toLowerCase()
+  return (
+    code === '42P01' ||
+    code === 'PGRST205' ||
+    message.includes('deleted_users') && message.includes('does not exist')
+  )
 }
 
 export async function enforceLoginDeletedUserGate(supabase, criteria = {}) {
@@ -78,7 +95,12 @@ export async function enforceLoginDeletedUserGate(supabase, criteria = {}) {
     throw new Error(ADMIN_DELETED_LOGIN_MESSAGE)
   }
   if (gate.status === 'check_failed') {
-    throw new Error(PROFILE_MISSING_LOGIN_MESSAGE)
+    console.warn('[deleted-users-gate] Tombstone check failed; allowing login to continue.', {
+      reason: gate.reason,
+    })
+  }
+  if (gate.status === 'unavailable') {
+    console.warn('[deleted-users-gate] deleted_users table unavailable; skipping tombstone gate.')
   }
 }
 

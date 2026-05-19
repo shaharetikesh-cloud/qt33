@@ -21,6 +21,24 @@ export default defineConfig(({ mode }) => {
     )
   }
 
+  if (isConnectedBuild) {
+    const requiredConnectedKeys = [
+      'VITE_SUPABASE_URL',
+      'VITE_SUPABASE_ANON_KEY',
+      'VITE_FIREBASE_API_KEY',
+      'VITE_FIREBASE_AUTH_DOMAIN',
+      'VITE_FIREBASE_PROJECT_ID',
+    ]
+    const missingConnectedKeys = requiredConnectedKeys.filter(
+      (key) => !String(env[key] || '').trim(),
+    )
+    if (missingConnectedKeys.length) {
+      throw new Error(
+        `Connected build missing production env (${missingConnectedKeys.join(', ')}). Merge .env with .env.connected.`,
+      )
+    }
+  }
+
   return {
     plugins: [react()],
     base: isOfflineBuild ? './' : '/',
