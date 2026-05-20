@@ -13,6 +13,10 @@ dist-ssr
 *.local
 local-data
 .env
+release-artifacts/
+supabase/.temp/
+google-services.json
+android/app/google-services.json
 
 # Editor directories and files
 .vscode/*
