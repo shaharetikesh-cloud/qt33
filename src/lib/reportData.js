@@ -1367,6 +1367,49 @@ function getMonthStartDate(monthKey) {
   return getMonthDays(monthKey)[0]?.isoDate || `${monthKey}-01`
 }
 
+export function isReportCustomRange({ periodMode, fromDate, toDate } = {}) {
+  return periodMode === 'range' && Boolean(String(fromDate || '').slice(0, 10)) && Boolean(String(toDate || '').slice(0, 10))
+}
+
+export function countInclusiveDays(fromDate, toDate) {
+  const from = String(fromDate || '').slice(0, 10)
+  const to = String(toDate || '').slice(0, 10)
+
+  if (!from || !to || from > to) {
+    return 0
+  }
+
+  const start = new Date(`${from}T00:00:00`)
+  const end = new Date(`${to}T00:00:00`)
+  const dayMs = 24 * 60 * 60 * 1000
+
+  return Math.round((end.getTime() - start.getTime()) / dayMs) + 1
+}
+
+function isWithinOperationalDateRange(isoDate, fromDate, toDate) {
+  if (!isoDate) {
+    return false
+  }
+
+  const value = String(isoDate).slice(0, 10)
+  const from = String(fromDate || '').slice(0, 10)
+  const to = String(toDate || '').slice(0, 10)
+
+  if (!from || !to) {
+    return true
+  }
+
+  return value >= from && value <= to
+}
+
+export function getReportPeriodLabel({ periodMode = 'month', monthKey, fromDate, toDate } = {}) {
+  if (isReportCustomRange({ periodMode, fromDate, toDate })) {
+    return `${formatDate(fromDate)} to ${formatDate(toDate)}`
+  }
+
+  return getMonthLabel(monthKey)
+}
+
 function shiftMonthKey(monthKey, offset) {
   const [yearText, monthText] = String(monthKey || '').split('-')
   const year = Number(yearText)
@@ -1446,9 +1489,26 @@ function getMonthlyConsumptionStatus(rowState) {
   const hasUnits = Boolean(rowState.hasUnits)
   const meterChangeFlag = Boolean(rowState.meterChangeFlag)
   const missingOpening = Boolean(rowState.missingOpening)
+  const missingClosing = Boolean(rowState.missingClosing)
   const prev = rowState.prev
   const curr = rowState.curr
   const epsilon = 0.000001
+
+  if (missingOpening && missingClosing && !meterChangeFlag) {
+    return 'Missing Opening + Missing Closing'
+  }
+
+  if (missingOpening && missingClosing && meterChangeFlag) {
+    return 'Missing Opening + Missing Closing + Meter Change'
+  }
+
+  if (missingClosing && !missingOpening && !meterChangeFlag) {
+    return 'Missing Closing'
+  }
+
+  if (missingClosing && !missingOpening && meterChangeFlag) {
+    return 'Missing Closing + Meter Change'
+  }
 
   if (missingOpening && !meterChangeFlag) {
     return 'Missing Opening'
@@ -1568,11 +1628,158 @@ function buildDailyLogSummaryEntries(dailyLogRecords, feeders) {
   })
 }
 
+function resolveRangeOpeningKwh(summaryEntries, feederId, fromDate) {
+  const exactFromEntry = summaryEntries.find((entry) => entry.record.operationalDate === fromDate)
+
+  if (exactFromEntry) {
+    const fromDateSnapshot = extractRecordKwhSummary(exactFromEntry.record, feederId)
+
+    if (fromDateSnapshot.openingKwh !== null) {
+      return { prev: fromDateSnapshot.openingKwh, missingOpening: false }
+    }
+  }
+
+  for (const entry of summaryEntries) {
+    const snapshot = extractRecordKwhSummary(entry.record, feederId)
+
+    if (snapshot.openingKwh !== null) {
+      return { prev: snapshot.openingKwh, missingOpening: true }
+    }
+  }
+
+  return { prev: null, missingOpening: true }
+}
+
+function buildCustomRangeConsumptionAnalysisBase({
+  fromDate,
+  toDate,
+  feeders,
+  dailyLogRecords,
+}) {
+  const rangeRecords = sortByOperationalDate(dailyLogRecords).filter((record) =>
+    isWithinOperationalDateRange(record.operationalDate, fromDate, toDate),
+  )
+  const meterChangeMap = buildMeterChangeMap(rangeRecords)
+  const summaryEntries = buildDailyLogSummaryEntries(rangeRecords, feeders)
+  let totalOutgoingSentOut = 0
+
+  const rows = feeders.map((feeder) => {
+    const feederLabel = feeder.name || getFeederName(feeders, feeder.id, feeder.code || '-')
+    const { prev, missingOpening } = resolveRangeOpeningKwh(summaryEntries, feeder.id, fromDate)
+
+    let curr = null
+    let totalUnits = 0
+    let hasUnits = false
+    let activeDays = 0
+    let outageHours = 0
+    let interruptionMinutes = 0
+    let autoLsHours = 0
+
+    summaryEntries.forEach((entry) => {
+      const summary = entry.summaryMap[feeder.id]
+      const snapshot = extractRecordKwhSummary(entry.record, feeder.id)
+      const hasReading = snapshot.openingKwh !== null || snapshot.closingKwh !== null
+
+      if (!summary && !hasReading) {
+        return
+      }
+
+      activeDays += 1
+
+      if (snapshot.closingKwh !== null) {
+        curr = snapshot.closingKwh
+      }
+
+      if (summary) {
+        const units = Number(summary.units)
+
+        if (Number.isFinite(units)) {
+          totalUnits += units
+          hasUnits = true
+        }
+
+        outageHours += getNumericValue(summary.outageHours)
+        interruptionMinutes += getNumericValue(summary.interruptionMinutes)
+        autoLsHours += getNumericValue(summary.autoLsHours)
+      }
+
+      if (hasReading) {
+        hasUnits = true
+      }
+    })
+
+    const units = hasUnits ? Number(totalUnits.toFixed(2)) : null
+    const mf = getFeederMultiplier(feeder)
+    const sentOut = hasUnits && units !== null ? Number((units * mf).toFixed(2)) : null
+    const meterChangeFlag = Boolean(meterChangeMap[feeder.id])
+    const missingClosing = curr === null
+
+    if (is11KvOutgoingFeeder(feeder) && sentOut !== null) {
+      totalOutgoingSentOut += sentOut
+    }
+
+    return {
+      feederId: feeder.id,
+      feederName: feederLabel,
+      ctRatio: safeText(feeder.ctRatio, '-'),
+      prev,
+      curr,
+      units,
+      mf,
+      sentOut,
+      sharePercent: null,
+      missingOpening,
+      missingClosing,
+      status: getMonthlyConsumptionStatus({
+        units,
+        hasUnits,
+        meterChangeFlag,
+        missingOpening,
+        missingClosing,
+        prev,
+        curr,
+      }),
+      hasUnits,
+      meterChangeFlag,
+      feeder,
+      activeDays,
+      outageHours,
+      interruptionMinutes,
+      autoLsHours,
+    }
+  })
+
+  rows.forEach((row) => {
+    if (is11KvOutgoingFeeder(row.feeder) && row.sentOut !== null && totalOutgoingSentOut > 0) {
+      row.sharePercent = Number(((row.sentOut / totalOutgoingSentOut) * 100).toFixed(2))
+    }
+  })
+
+  return {
+    rows,
+    totalOutgoingSentOut: Number(totalOutgoingSentOut.toFixed(2)),
+    note:
+      'Prev uses the opening reading on the range start date when available, otherwise the first opening inside the selected range. Curr is the last closing in range. Units sum validated daily segments for the selected period.',
+  }
+}
+
 function buildMonthlyConsumptionAnalysisBase({
   monthKey,
   feeders,
   dailyLogRecords,
+  periodMode = 'month',
+  fromDate,
+  toDate,
 }) {
+  if (isReportCustomRange({ periodMode, fromDate, toDate })) {
+    return buildCustomRangeConsumptionAnalysisBase({
+      fromDate: String(fromDate).slice(0, 10),
+      toDate: String(toDate).slice(0, 10),
+      feeders,
+      dailyLogRecords,
+    })
+  }
+
   const monthRecords = sortByOperationalDate(dailyLogRecords).filter((record) =>
     String(record.operationalDate || '').startsWith(monthKey),
   )
@@ -1738,10 +1945,26 @@ function getAbnormalStatusDetails(row, recentAverage) {
   const baseValue = sentOut !== null ? sentOut : units
   const sourceStatus = String(row.status || '')
 
-  if (prevMissing || currMissing) {
+  if (prevMissing && currMissing) {
     return {
       status: 'Missing Reading',
-      remark: 'Opening or closing reading is missing for the selected month.',
+      remark: 'Opening and closing readings are missing for the selected period.',
+      rowClass: 'report-row-warning',
+    }
+  }
+
+  if (prevMissing) {
+    return {
+      status: 'Missing Reading',
+      remark: 'Opening reading is missing for the selected period.',
+      rowClass: 'report-row-warning',
+    }
+  }
+
+  if (currMissing) {
+    return {
+      status: 'Missing Reading',
+      remark: 'Closing reading is missing for the selected period.',
       rowClass: 'report-row-warning',
     }
   }
@@ -2028,17 +2251,30 @@ export function buildMonthlyReports({
   dailyLogHistoryRecords = dailyLogRecords,
   faultRecords,
   maintenanceRecords,
+  periodMode = 'month',
+  fromDate,
+  toDate,
 }) {
-  const totalDays = getMonthDays(monthKey).length
-  const monthDailyLogs = dailyLogRecords.filter((record) =>
-    String(record.operationalDate || '').startsWith(monthKey),
-  )
-  const feederStats = buildDailyLogStatsByFeeder(monthDailyLogs, feeders)
-  const summaryEntries = buildDailyLogSummaryEntries(monthDailyLogs, feeders)
+  const customRange = isReportCustomRange({ periodMode, fromDate, toDate })
+  const rangeFromDate = String(fromDate || '').slice(0, 10)
+  const rangeToDate = String(toDate || '').slice(0, 10)
+  const totalDays = customRange
+    ? countInclusiveDays(rangeFromDate, rangeToDate)
+    : getMonthDays(monthKey).length
+  const periodLabel = getReportPeriodLabel({ periodMode, monthKey, fromDate: rangeFromDate, toDate: rangeToDate })
+  const scopedDailyLogs = customRange
+    ? sortByOperationalDate(dailyLogRecords)
+    : dailyLogRecords.filter((record) => String(record.operationalDate || '').startsWith(monthKey))
+  const historyAnchorMonthKey = customRange ? rangeFromDate.slice(0, 7) : monthKey
+  const feederStats = buildDailyLogStatsByFeeder(scopedDailyLogs, feeders)
+  const summaryEntries = buildDailyLogSummaryEntries(scopedDailyLogs, feeders)
   const consumptionAnalysis = buildMonthlyConsumptionAnalysisBase({
     monthKey,
     feeders,
-    dailyLogRecords: monthDailyLogs,
+    dailyLogRecords: scopedDailyLogs,
+    periodMode,
+    fromDate: rangeFromDate,
+    toDate: rangeToDate,
   })
   const monthlyConsumptionRows = consumptionAnalysis.rows.map((row) => ({
     feederName: row.feederName,
@@ -2053,7 +2289,7 @@ export function buildMonthlyReports({
   }))
 
   const dailyMinMaxRows = groupBy(
-    monthDailyLogs.flatMap((record) => {
+    scopedDailyLogs.flatMap((record) => {
       const summaries = getDailyLogDerivedSummaries(record, feeders)
 
       const feederRows = (summaries.feederSummaries || []).map((summary) => ({
@@ -2208,7 +2444,7 @@ export function buildMonthlyReports({
       }
     })
 
-  const feederLoadTrendRows = monthDailyLogs.flatMap((record) => {
+  const feederLoadTrendRows = scopedDailyLogs.flatMap((record) => {
     const summaries = getDailyLogDerivedSummaries(record, feeders)
 
     const feederRows = (summaries.feederSummaries || []).map((summary) => ({
@@ -2257,7 +2493,7 @@ export function buildMonthlyReports({
   })
 
   const historicalMonthlyValueMap = buildHistoricalMonthlyValueMap({
-    monthKey,
+    monthKey: historyAnchorMonthKey,
     feeders,
     dailyLogHistoryRecords,
   })
@@ -2445,13 +2681,15 @@ export function buildMonthlyReports({
       })[0] || null
 
   function reportBase(title, rows, summaryCards = [], notes = [], tables = []) {
+    const periodMetaLabel = customRange ? 'Period' : 'Month'
+
     return {
       title,
-      subtitle: `${substation?.name || '-'} | ${getMonthLabel(monthKey)}`,
+      subtitle: `${substation?.name || '-'} | ${periodLabel}`,
       metadata: [
         ['Company', companyProfile.companyName],
         ['Substation', substation?.name || '-'],
-        ['Month', getMonthLabel(monthKey)],
+        [periodMetaLabel, periodLabel],
         ['Generated On', formatDate(new Date())],
       ],
       summaryCards,
@@ -2460,7 +2698,7 @@ export function buildMonthlyReports({
       notes,
       tags: [
         `Substation: ${substation?.name || '-'}`,
-        `Month: ${getMonthLabel(monthKey)}`,
+        `${periodMetaLabel}: ${periodLabel}`,
         'Feeder Group: All',
       ],
       orientation: 'landscape',
@@ -2657,7 +2895,10 @@ export function buildMonthlyReports({
       'Data Completeness Report',
       completenessRows,
       [
-        { label: 'Expected Days', value: formatInteger(totalDays) },
+        {
+          label: customRange ? 'Expected Days (Range)' : 'Expected Days',
+          value: formatInteger(totalDays),
+        },
         { label: 'Expected Hourly Slots', value: formatInteger(totalDays * HOURS_PER_DAILY_LOG) },
       ],
       [],

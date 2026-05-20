@@ -142,9 +142,6 @@ export default function ReportCenterPage() {
     void recordsVersion
 
     const wantsRange = filters.periodMode === 'range'
-    const effectiveMonthKey = wantsRange
-      ? String(filters.fromDate || filters.toDate || filters.monthKey || toMonthKey()).slice(0, 7)
-      : filters.monthKey
 
     const rawDailyLogRecords = listDlrRecords({
       moduleName: 'daily_log',
@@ -173,11 +170,7 @@ export default function ReportCenterPage() {
     const dailyLogRecords = wantsRange
       ? rawDailyLogRecords.filter((row) => isWithinDateRange(row.operationalDate, filters.fromDate, filters.toDate))
       : rawDailyLogRecords
-    const dailyLogHistoryRecords = wantsRange
-      ? rawDailyLogHistoryRecords.filter((row) =>
-          isWithinDateRange(row.operationalDate, filters.fromDate, filters.toDate),
-        )
-      : rawDailyLogHistoryRecords
+    const dailyLogHistoryRecords = rawDailyLogHistoryRecords
     const faultRecords = wantsRange
       ? rawFaultRecords.filter((row) => isWithinDateRange(row.operationalDate, filters.fromDate, filters.toDate))
       : rawFaultRecords
@@ -188,7 +181,7 @@ export default function ReportCenterPage() {
       : rawMaintenanceRecords
 
     return buildMonthlyReports({
-      monthKey: effectiveMonthKey,
+      monthKey: filters.monthKey,
       substation,
       companyProfile: settings.companyProfile,
       feeders: feeders.filter((item) => item.substationId === filters.substationId),
@@ -196,6 +189,9 @@ export default function ReportCenterPage() {
       dailyLogHistoryRecords,
       faultRecords,
       maintenanceRecords,
+      periodMode: filters.periodMode,
+      fromDate: filters.fromDate,
+      toDate: filters.toDate,
     })
   }, [
     feeders,
@@ -211,6 +207,10 @@ export default function ReportCenterPage() {
   ])
 
   const activeReport = monthlyReports[filters.reportKey]
+  const exportFilenameBase =
+    filters.periodMode === 'range'
+      ? `${filters.reportKey}-${filters.fromDate}_to_${filters.toDate}-${substation?.name || 'substation'}`
+      : `${filters.reportKey}-${filters.monthKey}-${substation?.name || 'substation'}`
 
   const previewLayoutClass =
     previewLayout === 'wide' ? 'report-preview-layout-wide' : 'report-preview-layout-print'
@@ -362,7 +362,7 @@ export default function ReportCenterPage() {
           </div>
           <ReportActions
             documentRef={documentRef}
-            filenameBase={`${filters.reportKey}-${filters.monthKey}-${substation?.name || 'substation'}`}
+            filenameBase={exportFilenameBase}
             orientation={activeReport.orientation}
             pageSize={activeReport.pageSize}
             jsonData={activeReport}
