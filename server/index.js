@@ -2403,7 +2403,7 @@ app.put('/api/admin/users/:userId', authenticate, requireUserManager, (request, 
   if (
     normalizeUserRole(existingUser.role) === ROLE_KEYS.SUBSTATION_ADMIN &&
     Boolean(existingUser.is_active) &&
-    !Boolean(isActive)
+    !isActive
   ) {
     const impactedUsers = cascadeDisableManagedUsers(existingUser.id, request.user.id)
     appAudit('user_cascade_deactivated', request.user, {

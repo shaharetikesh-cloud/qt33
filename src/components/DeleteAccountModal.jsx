@@ -43,7 +43,12 @@ export default function DeleteAccountModal({
       className="hr-modal-backdrop"
       onClick={(event) => event.target === event.currentTarget && handleClose()}
     >
-      <motionlessModal>
+      <div
+        className="hr-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-account-title"
+      >
         <ModalHeader onClose={handleClose} />
         <form className="hr-modal-body form-stack" onSubmit={handleSubmit}>
           <p>
@@ -95,15 +100,7 @@ export default function DeleteAccountModal({
             ) : null}
           </div>
         </form>
-      </motionlessModal>
-    </div>
-  )
-}
-
-function motionlessModal({ children }) {
-  return (
-    <div className="hr-modal" role="dialog" aria-modal="true" aria-labelledby="delete-account-title">
-      {children}
+      </div>
     </div>
   )
 }

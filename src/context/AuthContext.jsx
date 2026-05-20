@@ -21,7 +21,6 @@ import {
   canPerformModuleAction,
   getRoleLabel,
   isGlobalAdminRole,
-  isMainAdminRole,
   isReadOnlyRole,
   isSubstationAdminRole,
 } from '../lib/rbac'

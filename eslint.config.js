@@ -5,9 +5,18 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', 'android/**', '.codex_refs/**']),
+  globalIgnores([
+    'dist',
+    'android/**',
+    '.codex_refs/**',
+    'node_modules/**',
+    'archive/**',
+    'projects/**',
+    'qt33/**',
+    'release-artifacts/**',
+  ]),
   {
-    files: ['**/*.{js,jsx}'],
+    files: ['src/**/*.{js,jsx}', 'server/**/*.{js,jsx}'],
     extends: [
       js.configs.recommended,
       reactHooks.configs.flat.recommended,

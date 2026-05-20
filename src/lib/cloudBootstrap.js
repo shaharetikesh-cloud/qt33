@@ -268,7 +268,6 @@ async function pullAllErpRecordsFromCloud() {
 }
 
 async function pullSuperAdminWorkspace(profile) {
-  const errors = []
   const substationResult = await fetchAllSubstationsFromCloud(profile)
   const erpResult = await pullAllErpRecordsFromCloud()
 

@@ -1042,7 +1042,6 @@ async function applyUpsert(operation) {
   }
   await logSyncAuthSummary({ operation: 'upsert', recordId: operation.id })
 
-  const scope = operation.entity_type || operation.scope
   const { data: existing } = await supabase
     .from('erp_records')
     .select('id, payload, updated_at, version, device_id')

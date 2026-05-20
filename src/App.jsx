@@ -417,11 +417,7 @@ function PublicPage({ children }) {
 
 
 function GlobalLoadingLayer() {
-
-  if (isOfflineLocalSingleUserProfile || isConnectedAppProfile) {
-    return null
-  }
-
+  const skipGlobalLoading = isOfflineLocalSingleUserProfile || isConnectedAppProfile
   const location = useLocation()
 
   const routeKey = useMemo(
@@ -449,14 +445,19 @@ function GlobalLoadingLayer() {
 
 
   useEffect(() => {
+    if (skipGlobalLoading) {
+      return undefined
+    }
 
     return subscribePageLoading((state) => setLoadingState(state))
-
-  }, [])
+  }, [skipGlobalLoading])
 
 
 
   useEffect(() => {
+    if (skipGlobalLoading) {
+      return undefined
+    }
 
     startRouteLoading()
 
@@ -472,7 +473,7 @@ function GlobalLoadingLayer() {
 
     }
 
-  }, [routeKey])
+  }, [routeKey, skipGlobalLoading])
 
 
 
@@ -480,7 +481,7 @@ function GlobalLoadingLayer() {
     useLauncherHomeLayout &&
     (location.pathname === '/app' || location.pathname === '/app/')
 
-  if (!loadingState.isActive || onLauncherHome) {
+  if (skipGlobalLoading || !loadingState.isActive || onLauncherHome) {
     return null
   }
 

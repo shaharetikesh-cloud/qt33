@@ -194,14 +194,6 @@ async function updateMustChangePasswordByUid(uid) {
   }
 }
 
-function getFallbackFullName(user) {
-  const raw = String(user?.displayName || user?.email || 'User').trim()
-  if (!raw.includes('@')) {
-    return raw || 'User'
-  }
-  return raw.split('@')[0] || 'User'
-}
-
 async function signOutFirebaseSession() {
   if (firebaseAuth?.currentUser) {
     await signOut(firebaseAuth)

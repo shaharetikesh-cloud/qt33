@@ -2,7 +2,6 @@ import { compareByDate, formatDate, getDayName } from './dateUtils'
 import { formatInteger, formatNumber, safeText } from './reportFormats'
 import {
   getInterruptionOverlayHourIndexes,
-  parseTimeToMinutes,
   timeToHourIndex,
 } from './interruptionSlots'
 import {

@@ -29,7 +29,7 @@ export function isUuidLike(value) {
   return isValidUuid(String(value || '').trim())
 }
 
-export function toSubstationUuid(value, fieldName = 'substation_id') {
+export function toSubstationUuid(value) {
   if (value === null || value === undefined || value === '') {
     return null
   }

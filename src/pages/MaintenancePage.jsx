@@ -33,6 +33,22 @@ import { resolvePreferredSubstationId } from '../lib/uiPreferences'
 
 const todayIso = formatIsoDate(new Date())
 
+function syncFormFeederWithAsset(formState, assetById) {
+  if (!formState.assetId) {
+    return formState
+  }
+
+  const linkedFeederId = assetById.get(formState.assetId)?.feederId || ''
+  if (!linkedFeederId || linkedFeederId === formState.feederId) {
+    return formState
+  }
+
+  return {
+    ...formState,
+    feederId: linkedFeederId,
+  }
+}
+
 export default function MaintenancePage() {
   const { profile, canCreateModule, canDeleteModule, canViewModule } = useAuth()
   const canCreateMaintenance = canCreateModule('maintenance')
@@ -132,20 +148,6 @@ export default function MaintenancePage() {
       }),
     [assets, form.feederId, form.substationId],
   )
-
-  useEffect(() => {
-    if (!form.assetId) {
-      return
-    }
-    const linkedAsset = assetById.get(form.assetId)
-    const linkedFeederId = linkedAsset?.feederId || ''
-    if (linkedFeederId && linkedFeederId !== form.feederId) {
-      setForm((current) => ({
-        ...current,
-        feederId: linkedFeederId,
-      }))
-    }
-  }, [assetById, form.assetId, form.feederId])
 
   const filteredRecords = useMemo(
     () =>
@@ -302,18 +304,23 @@ export default function MaintenancePage() {
 
     const timeRange = resolveTimeRange(latest.payload || {})
 
-    setForm((current) => ({
-      ...current,
-      fromTime: timeRange.fromTime || current.fromTime,
-      toTime: timeRange.toTime || current.toTime,
-      feederId: latest.payload?.feederId || current.feederId,
-      assetId: latest.payload?.assetId || current.assetId,
-      maintenanceType: latest.payload?.maintenanceType || current.maintenanceType,
-      partChanged: Boolean(latest.payload?.partChanged),
-      partName: latest.payload?.partName || current.partName,
-      workDetail: latest.payload?.workDetail || current.workDetail,
-      remark: latest.payload?.remark || current.remark,
-    }))
+    setForm((current) =>
+      syncFormFeederWithAsset(
+        {
+          ...current,
+          fromTime: timeRange.fromTime || current.fromTime,
+          toTime: timeRange.toTime || current.toTime,
+          feederId: latest.payload?.feederId || current.feederId,
+          assetId: latest.payload?.assetId || current.assetId,
+          maintenanceType: latest.payload?.maintenanceType || current.maintenanceType,
+          partChanged: Boolean(latest.payload?.partChanged),
+          partName: latest.payload?.partName || current.partName,
+          workDetail: latest.payload?.workDetail || current.workDetail,
+          remark: latest.payload?.remark || current.remark,
+        },
+        assetById,
+      ),
+    )
     setStatus('Previous maintenance entry copied for quick follow-up.')
     setError('')
   }
@@ -547,10 +554,15 @@ export default function MaintenancePage() {
                     value={form.assetId}
                     disabled={!canCreateMaintenance}
                     onChange={(event) =>
-                      setForm((current) => ({
-                        ...current,
-                        assetId: event.target.value,
-                      }))
+                      setForm((current) =>
+                        syncFormFeederWithAsset(
+                          {
+                            ...current,
+                            assetId: event.target.value,
+                          },
+                          assetById,
+                        ),
+                      )
                     }
                   >
                     <option value="">Select asset</option>

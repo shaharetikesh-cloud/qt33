@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
-import PublicSiteLayout, { PUBLIC_GUIDE_LINKS } from '../../components/PublicSiteLayout'
+import PublicSiteLayout from '../../components/PublicSiteLayout'
+import { PUBLIC_GUIDE_LINKS } from '../../components/public/publicSiteConfig'
 
 export default function LandingPage() {
   return (

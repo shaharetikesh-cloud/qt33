@@ -1,6 +1,6 @@
 import { APP_PROFILE } from './appProfile'
 import { firebaseAuth } from './firebase'
-import { getSupabaseAccessToken, getSupabaseAuthDiagnostics } from './supabase'
+import { getSupabaseAccessToken } from './supabase'
 
 const DEFAULT_TOKEN_ATTEMPTS = 6
 const DEFAULT_TOKEN_DELAY_MS = 120
@@ -78,7 +78,6 @@ export async function logAuthSessionReadyCheck(context = {}) {
     return
   }
 
-  const diagnostics = getSupabaseAuthDiagnostics()
   const firebaseUser = firebaseAuth?.currentUser
   let supabaseAccessToken = false
 

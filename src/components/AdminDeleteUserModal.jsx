@@ -41,7 +41,6 @@ export default function AdminDeleteUserModal({
   }
 
   return (
-    <motionlessModal>
       <div
         className="hr-modal-backdrop"
         onClick={(event) => event.target === event.currentTarget && handleClose()}
@@ -95,12 +94,7 @@ export default function AdminDeleteUserModal({
           </form>
         </div>
       </div>
-    </motionlessModal>
   )
-}
-
-function motionlessModal({ children }) {
-  return children
 }
 
 function ModalHeader({ onClose }) {
