@@ -54,17 +54,19 @@ test('login gate blocks when deleted_users tombstone matches', async () => {
   )
 })
 
-test('login gate continues when deleted_users query errors (profile lookup decides)', async () => {
+test('login gate blocks when deleted_users query errors', async () => {
   const permissionError = {
     data: null,
     error: { message: 'permission denied for table deleted_users', code: '42501' },
   }
   const supabase = mockSupabase([permissionError, permissionError, permissionError, permissionError])
-  await assert.doesNotReject(() =>
-    enforceLoginDeletedUserGate(supabase, {
-      email: 'sawangimha@gmail.com',
-      firebaseUid: 'ZxgkSN2EnOYbFt3jHGoZkRMWuDg1',
-    }),
+  await assert.rejects(
+    () =>
+      enforceLoginDeletedUserGate(supabase, {
+        email: 'sawangimha@gmail.com',
+        firebaseUid: 'ZxgkSN2EnOYbFt3jHGoZkRMWuDg1',
+      }),
+    new RegExp(ADMIN_DELETED_LOGIN_MESSAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
   )
 })
 
@@ -80,6 +82,21 @@ test('inspectDeletedUserGate unavailable when deleted_users table missing', asyn
     authUserId: 'uid-1',
   })
   assert.equal(gate.status, 'unavailable')
+})
+
+test('login and signup gates block when deleted_users table is unavailable', async () => {
+  const missingTable = {
+    data: null,
+    error: { message: 'relation "deleted_users" does not exist', code: '42P01' },
+  }
+  await assert.rejects(
+    () => enforceLoginDeletedUserGate(mockSupabase([missingTable]), { email: 'user@example.com' }),
+    new RegExp(ADMIN_DELETED_LOGIN_MESSAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+  )
+  await assert.rejects(
+    () => enforceSignupDeletedUserGate(mockSupabase([missingTable]), { email: 'user@example.com' }),
+    new RegExp(ADMIN_DELETED_SIGNUP_MESSAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+  )
 })
 
 test('signup gate blocks on tombstone or failed tombstone query', async () => {

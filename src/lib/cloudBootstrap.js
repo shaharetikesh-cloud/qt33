@@ -1,6 +1,6 @@
 import { waitForSupabaseAccessToken } from './authSession'
 import { firebaseAuth } from './firebase'
-import { idbPutRecord, idbSetMeta } from './indexedDb'
+import { idbPutRecord, idbPutSyncedRecordUnlessPending, idbSetMeta } from './indexedDb'
 import { isLocalSqlMode } from './runtimeConfig'
 import { supabase } from './supabase'
 import { normalizeAccessRole, resolveProfileIds } from './substationAccess'
@@ -43,10 +43,9 @@ async function writeErpRowToIdb(row) {
   if (!scope) {
     return false
   }
-  await idbPutRecord(scope, {
+  return idbPutSyncedRecordUnlessPending(scope, {
     id: row.id,
     payload: row.payload || {},
-    sync_status: 'synced',
     updated_at: row.updated_at,
     client_updated_at: row.client_updated_at || row.updated_at,
     server_received_at: row.updated_at,
@@ -55,7 +54,6 @@ async function writeErpRowToIdb(row) {
     version: Number(row.version || 1),
     deleted: Boolean(row.deleted),
   })
-  return true
 }
 
 export async function fetchSubstationByProfile(profile) {

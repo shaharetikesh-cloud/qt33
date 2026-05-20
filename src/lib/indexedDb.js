@@ -180,6 +180,30 @@ export async function idbPutRecord(scope, record) {
   })
 }
 
+export async function idbGetRecord(scope, id) {
+  const key = toRecordKey(scope, id)
+  const db = await openDb()
+  if (!db) {
+    const snapshot = await readPreferencesSnapshot()
+    return snapshot.records.find((row) => row.key === key) || null
+  }
+  const tx = db.transaction([RECORD_STORE], 'readonly')
+  const request = tx.objectStore(RECORD_STORE).get(key)
+  return (await requestToPromise(request)) || null
+}
+
+export async function idbPutSyncedRecordUnlessPending(scope, record) {
+  const existing = await idbGetRecord(scope, record.id)
+  if (existing?.sync_status && existing.sync_status !== 'synced') {
+    return false
+  }
+  await idbPutRecord(scope, {
+    ...record,
+    sync_status: 'synced',
+  })
+  return true
+}
+
 export async function idbDeleteRecord(scope, id) {
   const db = await openDb()
   if (!db) {

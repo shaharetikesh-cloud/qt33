@@ -82,22 +82,7 @@ Deno.serve(async (request) => {
     const admin = getAdminClient()
 
     if (intent === 'email_for_username') {
-      const username = normalizeUsername(body?.username)
-      if (!username) {
-        return jsonResponse(400, { error: 'Username required.' })
-      }
-      const row = await admin
-        .from('profiles')
-        .select('email')
-        .ilike('username', username)
-        .maybeSingle()
-      if (row.error) {
-        return jsonResponse(500, { error: row.error.message })
-      }
-      if (!row.data?.email) {
-        return jsonResponse(404, { error: 'Username not registered.' })
-      }
-      return jsonResponse(200, { email: String(row.data.email).trim().toLowerCase() })
+      return jsonResponse(401, { error: 'Authenticated profile lookup required.' })
     }
 
     const actor = await verifyFirebaseTokenFromRequest(request)
