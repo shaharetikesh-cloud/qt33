@@ -1,12 +1,15 @@
-apply plugin: 'com.android.application'
+plugins {
+    id 'com.android.application'
+}
 import java.util.Properties
 import java.io.FileInputStream
 
 def offlineBuild = (project.findProperty('offlineBuild') ?: "false").toString().toBoolean()
 def connectedBuild = (project.findProperty('connectedBuild') ?: "false").toString().toBoolean()
 
-if (offlineBuild && connectedBuild) {
-    throw new GradleException("Cannot enable offlineBuild and connectedBuild in the same Android build.")
+// google-services.json currently registers com.qt33.connected only; offline uses in.qt33.dlr.
+if (!offlineBuild) {
+    apply plugin: 'com.google.gms.google-services'
 }
 def appIdOverride = project.findProperty('appIdOverride') ?: (offlineBuild
     ? "in.qt33.dlr"
@@ -34,8 +37,8 @@ android {
         applicationId appIdOverride
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 4
-        versionName "1.0.3"
+        versionCode 10
+        versionName "1.0.9"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders = [
             appLabel: appLabelOverride,
@@ -89,11 +92,3 @@ dependencies {
 
 apply from: 'capacitor.build.gradle'
 
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text && !offlineBuild) {
-        apply plugin: 'com.google.gms.google-services'
-    }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
-}
