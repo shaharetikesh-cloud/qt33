@@ -7,6 +7,7 @@ import {
   idbListOutbox,
   idbListPendingOutbox,
   idbPutRecord,
+  idbPutSyncedRecordUnlessPending,
   idbSetMeta,
   idbUpdateOutboxStatus,
 } from './indexedDb'
@@ -1227,21 +1228,11 @@ async function applyDelete(operation) {
   await logSyncAuthSummary({ operation: 'delete', recordId: operation.id })
 
   const scope = operation.entity_type || operation.scope
+  const row = buildErpRecordRow(operation, authReady, operation.payload || {})
+  row.deleted = true
   const { data, error } = await supabase
     .from('erp_records')
-    .upsert(
-      {
-        id: operation.id,
-        scope,
-        payload: {},
-        updated_at: new Date().toISOString(),
-        client_updated_at: operation.client_updated_at || operation.updated_at,
-        updated_by: operation.updated_by || null,
-        device_id: operation.device_id || null,
-        deleted: true,
-      },
-      { onConflict: 'id' },
-    )
+    .upsert({ ...row, scope }, { onConflict: 'id' })
     .select('updated_at,client_updated_at,updated_by,device_id,version')
     .single()
   if (error) throw error
@@ -1502,10 +1493,9 @@ async function pullServerUpdatesIncremental() {
       }
 
       for (const row of data) {
-        await idbPutRecord(scope, {
+        const applied = await idbPutSyncedRecordUnlessPending(scope, {
           id: row.id,
           payload: row.payload || {},
-          sync_status: 'synced',
           updated_at: row.updated_at,
           client_updated_at: row.client_updated_at || row.updated_at,
           server_received_at: row.updated_at,
@@ -1514,7 +1504,9 @@ async function pullServerUpdatesIncremental() {
           version: row.version || 1,
           deleted: Boolean(row.deleted),
         })
-        pulledRows += 1
+        if (applied) {
+          pulledRows += 1
+        }
       }
 
       cursor = data[data.length - 1].updated_at
@@ -1593,10 +1585,9 @@ export async function syncScope(scope) {
       return
     }
     for (const row of data || []) {
-      await idbPutRecord(scope, {
+      await idbPutSyncedRecordUnlessPending(scope, {
         id: row.id,
         payload: row.payload || {},
-        sync_status: 'synced',
         updated_at: row.updated_at,
         client_updated_at: row.client_updated_at || row.updated_at,
         server_received_at: row.updated_at,

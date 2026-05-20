@@ -7,7 +7,7 @@
 - `admin-disable-user`
 - `admin-reset-user-password`
 - `delete-my-account` (self-service; session token only — ignores `userId` in body; uses local `./auth.ts` for deploy bundling)
-- `resolve-login-profile` (Firebase login profile lookup via service role; also `intent=email_for_username` for username sign-in)
+- `resolve-login-profile` (Firebase login profile lookup via service role; requires a Firebase bearer token)
 
 All functions:
 
