@@ -32,6 +32,9 @@ export const DAILY_LOG_EVENT_SCOPE_OPTIONS = [
   { value: 'full_substation', label: 'Full Substation' },
 ]
 
+/** Synthetic feeder id for Total Amp (Operation Chart total column) in min/max reports — never a real feeder id. */
+export const QT33_TOTAL_AMP_AGGREGATE_ID = '__qt33_total_amp__'
+
 const FEEDER_TYPES = {
   MAIN_INCOMING: 'main_incoming',
   CHILD: 'child_feeder',
@@ -1579,6 +1582,100 @@ function computeMeterAwareConsumption(rows, feederId, meterChangeEvents) {
   }
 }
 
+/**
+ * Min/max of the Operation Chart "Total Amp" column (`tableRows[].totalLoad`).
+ * Uses the same `totalLoad` values as the chart. An hour is included only if at least one feeder
+ * in `config.totalLoadFeederIds` has a valid amp (`hasValue`) for that hour, so all-blank hours
+ * (chart total effectively empty) are ignored.
+ */
+export function computeTotalAmpMinMaxFromTableRows(tableRows = [], config = {}) {
+  const feederIds = config.totalLoadFeederIds || []
+
+  if (!feederIds.length) {
+    return {
+      maxLoad: null,
+      maxLoadHour: '-',
+      minLoad: null,
+      minLoadHour: '-',
+      sampleCount: 0,
+    }
+  }
+
+  const samples = []
+
+  for (const row of tableRows) {
+    const hasAnyContributorAmp = feederIds.some((feederId) =>
+      Boolean(row.ampStates?.[feederId]?.hasValue),
+    )
+
+    if (!hasAnyContributorAmp) {
+      continue
+    }
+
+    if (!isValidNumericEntry(row.totalLoad)) {
+      continue
+    }
+
+    const value = Number(row.totalLoad)
+
+    if (!Number.isFinite(value)) {
+      continue
+    }
+
+    samples.push({ hour: row.hour, value })
+  }
+
+  if (!samples.length) {
+    return {
+      maxLoad: null,
+      maxLoadHour: '-',
+      minLoad: null,
+      minLoadHour: '-',
+      sampleCount: 0,
+    }
+  }
+
+  const maxSample = samples.reduce((best, item) => (item.value > best.value ? item : best), samples[0])
+  const minSample = samples.reduce((best, item) => (item.value < best.value ? item : best), samples[0])
+
+  return {
+    maxLoad: maxSample.value,
+    maxLoadHour: maxSample.hour || '-',
+    minLoad: minSample.value,
+    minLoadHour: minSample.hour || '-',
+    sampleCount: samples.length,
+  }
+}
+
+export function buildTotalAmpWorkbookSummaryRow(totalLoadSummary, totalColumnLabel = 'Total Amp') {
+  const tls = totalLoadSummary || {}
+  const hasMin = isValidNumericEntry(tls.minLoad)
+  const hasMax = isValidNumericEntry(tls.maxLoad)
+
+  return {
+    feederId: QT33_TOTAL_AMP_AGGREGATE_ID,
+    feederName: totalColumnLabel,
+    feederType: '',
+    voltageLevel: '11',
+    openingKwh: null,
+    closingKwh: null,
+    units: null,
+    meterChangeConsidered: false,
+    maxLoad: hasMax ? tls.maxLoad : null,
+    maxLoadHour: hasMax ? safeText(tls.maxLoadHour, '-') : '-',
+    minLoad: hasMin ? tls.minLoad : null,
+    minLoadHour: hasMin ? safeText(tls.minLoadHour, '-') : '-',
+    maxKv: 0,
+    minKv: 0,
+    loggedHours: null,
+    outageHours: 0,
+    interruptionMinutes: 0,
+    noOfInterruptions: 0,
+    explicitInterruptions: 0,
+    autoLsHours: 0,
+  }
+}
+
 function summarizeFeeder(
   feeder,
   rows,
@@ -2387,33 +2484,7 @@ export function deriveDailyLogState(form, config) {
     ),
   )
 
-  const totalLoadSummary = tableRows.reduce(
-    (summary, row) => {
-      const hasValidLoad = Object.values(row.ampStates || {}).some((state) => state?.hasValue)
-
-      if (!hasValidLoad) {
-        return summary
-      }
-
-      if (summary.maxLoad === null || row.totalLoad > summary.maxLoad) {
-        summary.maxLoad = row.totalLoad
-        summary.maxLoadHour = row.hour
-      }
-
-      if (summary.minLoad === null || row.totalLoad < summary.minLoad) {
-        summary.minLoad = row.totalLoad
-        summary.minLoadHour = row.hour
-      }
-
-      return summary
-    },
-    {
-      maxLoad: null,
-      maxLoadHour: '-',
-      minLoad: null,
-      minLoadHour: '-',
-    },
-  )
+  const totalLoadSummary = computeTotalAmpMinMaxFromTableRows(tableRows, config)
 
   const interruptionRows = allInterruptions.map((interruption, index) => ({
     srNo: index + 1,
@@ -2520,6 +2591,7 @@ export function deriveDailyLogState(form, config) {
     derivedSummaries: {
       dayStatus,
       totalLoadSummary,
+      totalColumnLabel: config.totalColumnLabel || 'Total Amp',
       feederSummaries,
       interruptionRows,
       meterChangeRows,
@@ -2786,7 +2858,16 @@ export function buildDailyLogReportData({
       { name: 'Daily Log', rows: derivedState.exportRows },
       { name: 'Interruptions', rows: derivedState.interruptionRows },
       { name: 'Meter Changes', rows: derivedState.meterChangeRows },
-      { name: 'Feeder Summary', rows: derivedState.feederSummaries },
+      {
+        name: 'Feeder Summary',
+        rows: [
+          ...derivedState.feederSummaries,
+          buildTotalAmpWorkbookSummaryRow(
+            derivedState.totalLoadSummary,
+            config.totalColumnLabel || 'Total Amp',
+          ),
+        ],
+      },
     ],
     signatures: {
       operator: record?.payload?.operatorName || '',

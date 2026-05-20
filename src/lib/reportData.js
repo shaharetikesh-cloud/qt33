@@ -3,6 +3,7 @@ import {
   buildDailyLogReportData,
   deriveDailyLogState,
   getDailyLogDerivedSummaries,
+  QT33_TOTAL_AMP_AGGREGATE_ID,
 } from './dailyLog'
 import {
   formatDate,
@@ -1148,7 +1149,23 @@ export function buildDailyLogAnalyticsReport({
   )
   const interruptionFootRows = buildInterruptionAnalyticsFootRows(interruptionRows)
   const unitRows = buildUnitsAnalytics(scopedFeeders, derivedState.feederSummaries)
-  const loadRows = buildLoadAnalytics(scopedFeeders, derivedState.feederSummaries)
+  const feederLoadRows = buildLoadAnalytics(scopedFeeders, derivedState.feederSummaries)
+  const totalTls = derivedState.totalLoadSummary || {}
+  const totalColumnLabel = config.totalColumnLabel || 'Total Amp'
+  const totalMinLoad = isValidNumericEntry(totalTls.minLoad) ? getNumericValue(totalTls.minLoad) : null
+  const totalMaxLoad = isValidNumericEntry(totalTls.maxLoad) ? getNumericValue(totalTls.maxLoad) : null
+  const loadRows = [
+    ...feederLoadRows,
+    {
+      id: `load-summary-${QT33_TOTAL_AMP_AGGREGATE_ID}`,
+      srNo: feederLoadRows.length + 1,
+      feederName: totalColumnLabel,
+      maxLoad: totalMaxLoad,
+      maxLoadTime: totalMaxLoad === null ? '-' : safeText(totalTls.maxLoadHour, '-'),
+      minLoad: totalMinLoad,
+      minLoadTime: totalMinLoad === null ? '-' : safeText(totalTls.minLoadHour, '-'),
+    },
+  ]
 
   return {
     title: 'Daily Feeder Analysis Report',
@@ -1173,6 +1190,7 @@ export function buildDailyLogAnalyticsReport({
       'Pending gaps are excluded. Manual LS and auto LS are both included only after finalized-state consolidation.',
       'Diff Unit is direct opening-closing difference. Consumption is meter-segment aware and uses feeder MF.',
       'Percentage stays blank when daily expected unit is unavailable or zero.',
+      'Total Amp min/max matches the operation chart total column; hours with no amp readings among feeders that contribute to that total are excluded.',
     ],
     csvRows: buildDailyAnalyticsCsvRows({
       interruptionRows,
@@ -1458,11 +1476,27 @@ function getMonthlyConsumptionStatus(rowState) {
   return 'Normal'
 }
 
+function buildQt33TotalAmpStatCore(summaries) {
+  const tls = summaries.totalLoadSummary || {}
+  const label = summaries.totalColumnLabel || 'Total Amp'
+  const minLoad = isValidNumericEntry(tls.minLoad) ? getNumericValue(tls.minLoad) : null
+  const maxLoad = isValidNumericEntry(tls.maxLoad) ? getNumericValue(tls.maxLoad) : null
+
+  return {
+    feederId: QT33_TOTAL_AMP_AGGREGATE_ID,
+    feederName: label,
+    minLoad,
+    maxLoad,
+    minLoadHour: minLoad !== null ? safeText(tls.minLoadHour, '-') : '-',
+    maxLoadHour: maxLoad !== null ? safeText(tls.maxLoadHour, '-') : '-',
+  }
+}
+
 function buildDailyLogStatsByFeeder(dailyLogRecords, feeders) {
   const rows = dailyLogRecords.flatMap((record) => {
     const summaries = getDailyLogDerivedSummaries(record, feeders)
 
-    return (summaries.feederSummaries || []).map((summary) => ({
+    const feederRows = (summaries.feederSummaries || []).map((summary) => ({
       operationalDate: record.operationalDate,
       feederId: summary.feederId,
       feederName: summary.feederName || getFeederName(feeders, summary.feederId, '-'),
@@ -1487,6 +1521,32 @@ function buildDailyLogStatsByFeeder(dailyLogRecords, feeders) {
       explicitInterruptions: getNumericValue(summary.explicitInterruptions),
       autoLsHours: getNumericValue(summary.autoLsHours),
     }))
+    const totalAmp = buildQt33TotalAmpStatCore(summaries)
+
+    return [
+      ...feederRows,
+      {
+        operationalDate: record.operationalDate,
+        feederId: totalAmp.feederId,
+        feederName: totalAmp.feederName,
+        units: 0,
+        minLoad: totalAmp.minLoad,
+        maxLoad: totalAmp.maxLoad,
+        minLoadHour: totalAmp.minLoadHour,
+        maxLoadHour: totalAmp.maxLoadHour,
+        minVoltage: null,
+        maxVoltage: null,
+        meterChangeConsidered: false,
+        openingKwh: null,
+        closingKwh: null,
+        loggedHours: 0,
+        outageHours: 0,
+        interruptionMinutes: 0,
+        noOfInterruptions: 0,
+        explicitInterruptions: 0,
+        autoLsHours: 0,
+      },
+    ]
   })
 
   return groupBy(rows, (row) => row.feederId || row.feederName)
@@ -1996,7 +2056,7 @@ export function buildMonthlyReports({
     monthDailyLogs.flatMap((record) => {
       const summaries = getDailyLogDerivedSummaries(record, feeders)
 
-      return (summaries.feederSummaries || []).map((summary) => ({
+      const feederRows = (summaries.feederSummaries || []).map((summary) => ({
         date: record.operationalDate,
         feederId: summary.feederId,
         feederName: summary.feederName,
@@ -2012,13 +2072,31 @@ export function buildMonthlyReports({
         minVoltage: isValidNumericEntry(summary.minKv) ? getNumericValue(summary.minKv) : null,
         maxVoltage: isValidNumericEntry(summary.maxKv) ? getNumericValue(summary.maxKv) : null,
       }))
+      const totalAmp = buildQt33TotalAmpStatCore(summaries)
+
+      return [
+        ...feederRows,
+        {
+          date: record.operationalDate,
+          feederId: totalAmp.feederId,
+          feederName: totalAmp.feederName,
+          units: 0,
+          minLoad: totalAmp.minLoad,
+          minLoadHour: totalAmp.minLoadHour,
+          maxLoad: totalAmp.maxLoad,
+          maxLoadHour: totalAmp.maxLoadHour,
+          minVoltage: null,
+          maxVoltage: null,
+        },
+      ]
     }),
     (row) => row.date,
   )
 
   const dailyMinMaxSummaryRows = Object.entries(dailyMinMaxRows).map(([date, rows]) => {
-    const peakRows = rows.filter((row) => isValidNumericEntry(row.maxLoad))
-    const lowRows = rows.filter((row) => isValidNumericEntry(row.minLoad))
+    const feederScopeRows = rows.filter((row) => row.feederId !== QT33_TOTAL_AMP_AGGREGATE_ID)
+    const peakRows = feederScopeRows.filter((row) => isValidNumericEntry(row.maxLoad))
+    const lowRows = feederScopeRows.filter((row) => isValidNumericEntry(row.minLoad))
     const peakRow = peakRows.reduce(
       (best, row) => (row.maxLoad > best.maxLoad ? row : best),
       peakRows[0],
@@ -2027,11 +2105,11 @@ export function buildMonthlyReports({
       (best, row) => (row.minLoad < best.minLoad ? row : best),
       lowRows[0],
     )
-    const voltageRows = rows.filter((row) => isValidNumericEntry(row.minVoltage))
+    const voltageRows = feederScopeRows.filter((row) => isValidNumericEntry(row.minVoltage))
 
     return {
       date,
-      totalUnits: sum(rows, (row) => row.units),
+      totalUnits: sum(feederScopeRows, (row) => row.units),
       peakLoad: peakRow?.maxLoad ?? null,
       peakFeeder: peakRow?.feederName || '-',
       peakHour: peakRow?.maxLoadHour || '-',
@@ -2042,7 +2120,11 @@ export function buildMonthlyReports({
         ? Math.min(...voltageRows.map((row) => row.minVoltage))
         : null,
       maxVoltage: voltageRows.length
-        ? Math.max(...rows.map((row) => row.maxVoltage).filter((value) => isValidNumericEntry(value)))
+        ? Math.max(
+            ...feederScopeRows
+              .map((row) => row.maxVoltage)
+              .filter((value) => isValidNumericEntry(value)),
+          )
         : null,
     }
   })
@@ -2129,7 +2211,7 @@ export function buildMonthlyReports({
   const feederLoadTrendRows = monthDailyLogs.flatMap((record) => {
     const summaries = getDailyLogDerivedSummaries(record, feeders)
 
-    return (summaries.feederSummaries || []).map((summary) => ({
+    const feederRows = (summaries.feederSummaries || []).map((summary) => ({
       date: record.operationalDate,
       feederName: summary.feederName || getFeederName(feeders, summary.feederId, '-'),
       maxLoad: isValidNumericEntry(summary.maxLoad) ? getNumericValue(summary.maxLoad) : null,
@@ -2150,6 +2232,28 @@ export function buildMonthlyReports({
       units: getNumericValue(summary.units),
       interruptionMinutes: getNumericValue(summary.interruptionMinutes),
     }))
+    const totalAmp = buildQt33TotalAmpStatCore(summaries)
+
+    return [
+      ...feederRows,
+      {
+        date: record.operationalDate,
+        feederName: totalAmp.feederName,
+        maxLoad: totalAmp.maxLoad,
+        maxLoadHour: totalAmp.maxLoadHour,
+        minLoad: totalAmp.minLoad,
+        minLoadHour: totalAmp.minLoadHour,
+        averageLoad: average(
+          [
+            { value: totalAmp.minLoad },
+            { value: totalAmp.maxLoad },
+          ],
+          (item) => item.value,
+        ),
+        units: 0,
+        interruptionMinutes: 0,
+      },
+    ]
   })
 
   const historicalMonthlyValueMap = buildHistoricalMonthlyValueMap({
