@@ -572,7 +572,7 @@ export default function AppShell() {
     }
     window.addEventListener('keydown', handleEscape)
     return () => window.removeEventListener('keydown', handleEscape)
-  }, [launcherDrawerOpen])
+  }, [closeLauncherDrawer, launcherDrawerOpen])
 
   useEffect(() => {
     if (!isCompactViewport) {
