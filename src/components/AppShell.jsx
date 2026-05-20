@@ -22,6 +22,7 @@ import {
   getUiTheme,
   getWorkspaceExpanded,
   hasStoredSidebarPreference,
+  resolvePreferredSubstationId,
   setNavigationGroupState,
   setPreferredSubstationId,
   setSidebarCollapsed,
@@ -29,6 +30,7 @@ import {
   setWorkspaceExpanded,
 } from '../lib/uiPreferences'
 import AppIcon from './ui/AppIcon'
+import WorkspaceSyncControl from './WorkspaceSyncControl'
 import Qt33OffsiteBrand from './ui/Qt33OffsiteBrand'
 import { startRouteLoading } from '../lib/pageLoading'
 import {
@@ -141,6 +143,7 @@ export default function AppShell() {
     runPulled: 0,
     runPushed: 0,
     health: 'healthy',
+    lastSyncAt: '',
     realtimeConnected: false,
     pauseMessage: '',
     pauseReason: '',
@@ -170,40 +173,10 @@ export default function AppShell() {
   const approvalLabel = 'Active'
   const brandTitle = isPhoneViewport ? 'QT ERP' : 'QT - Unified Substation ERP'
   const brandSubtitle = 'Substation DLR & Reports'
-  const syncHealthLabel =
-    syncState.health === 'auth_error'
-      ? syncState.lastAuthStatusCode === 403 ||
-          syncState.pauseReason === 'RLS_403' ||
-          syncState.pauseReason === 'AUTH_403'
-        ? `Health: RLS ${syncState.lastAuthStatusCode || 403}`
-        : syncState.lastAuthStatusCode === 401 || syncState.pauseReason === 'AUTH_401'
-          ? `Health: Auth ${syncState.lastAuthStatusCode || 401}`
-          : syncState.pauseReason
-            ? `Health: ${syncState.pauseReason}`
-            : 'Health: Auth Error'
-      : syncState.health === 'degraded'
-      ? 'Health: Degraded'
-      : syncState.health === 'pending'
-        ? syncState.syncing
-          ? 'Health: Syncing'
-          : 'Health: Pending'
-        : 'Health: OK'
   const hasGlobalAdminAccess = useMemo(
     () => isGlobalAdminRole(profile?.role),
     [profile?.role],
   )
-  const rtStatusLabel = hasGlobalAdminAccess
-    ? syncState.realtimeConnected
-      ? 'RT On'
-      : syncState.realtimePauseReason
-        ? `RT Off (${syncState.realtimePauseReason})`
-        : 'RT Off'
-    : syncState.realtimeConnected
-      ? 'RT On'
-      : syncState.realtimePauseReason
-        ? `RT Off (${syncState.realtimePauseReason})`
-        : 'RT Off'
-
   const workspaceRouteKey = useMemo(
     () => getWorkspaceRouteKey(location.pathname, useLauncherHomeLayout),
     [location.pathname],
@@ -232,18 +205,20 @@ export default function AppShell() {
           return
         }
 
-        setSubstations(bundle.substations || [])
+        const nextSubstations = bundle.substations || []
+        setSubstations(nextSubstations)
         setReferenceError('')
 
-        const availableIds = (bundle.substations || []).map((item) => item.id)
-        const fallbackSubstationId =
-          preferredSubstationId && availableIds.includes(preferredSubstationId)
-            ? preferredSubstationId
-            : bundle.substations?.[0]?.id || ''
-
-        if (fallbackSubstationId && fallbackSubstationId !== preferredSubstationId) {
+        const fallbackSubstationId = resolvePreferredSubstationId(
+          nextSubstations,
+          preferredSubstationId,
+        )
+        if (fallbackSubstationId !== preferredSubstationId) {
           setPreferredSubstationIdState(fallbackSubstationId)
           setPreferredSubstationId(fallbackSubstationId)
+        } else if (preferredSubstationId && !fallbackSubstationId) {
+          setPreferredSubstationIdState('')
+          setPreferredSubstationId('')
         }
       } catch (error) {
         if (!active) {
@@ -279,19 +254,24 @@ export default function AppShell() {
     setReferenceError('')
     try {
       const bundle = await refreshFromCloudForProfile(profile)
-      setSubstations(bundle.substations || [])
-      if (!bundle.substations?.length && profile?.substation_id) {
-        setReferenceError(
-          'Cloud refresh finished but substation is still empty. Check profile substation mapping.',
-        )
-      } else {
-        setReferenceError('')
-      }
-      setManualSyncNote(
-        bundle.substations?.length
-          ? `Refreshed from cloud (${bundle.substations.length} substation(s)).`
-          : 'Cloud refresh completed.',
+      const nextSubstations = bundle.substations || []
+      setSubstations(nextSubstations)
+      const fallbackSubstationId = resolvePreferredSubstationId(
+        nextSubstations,
+        preferredSubstationId,
       )
+      if (fallbackSubstationId !== preferredSubstationId) {
+        setPreferredSubstationIdState(fallbackSubstationId)
+        setPreferredSubstationId(fallbackSubstationId)
+      } else if (preferredSubstationId && !fallbackSubstationId) {
+        setPreferredSubstationIdState('')
+        setPreferredSubstationId('')
+      }
+      setReferenceError('')
+      console.info('[cloud-refresh]', {
+        substations: nextSubstations.length,
+        profileSubstationId: profile?.substation_id || '',
+      })
     } catch (error) {
       setReferenceError(error?.message || 'Refresh from cloud failed.')
     } finally {
@@ -324,6 +304,7 @@ export default function AppShell() {
         runPulled: state.runPulled || 0,
         runPushed: state.runPushed || 0,
         health: state.health || 'healthy',
+        lastSyncAt: state.lastSyncAt || '',
         realtimeConnected: Boolean(state.realtimeConnected),
         pauseMessage: state.pauseMessage || '',
         pauseReason: state.pauseReason || '',
@@ -331,7 +312,7 @@ export default function AppShell() {
         realtimePauseReason: state.realtimePauseReason || '',
       })
       if (state.pauseMessage) {
-        setManualSyncNote(state.pauseMessage)
+        console.debug('[sync:pause]', state.pauseReason || 'paused', state.pauseMessage)
       }
     })
   }, [])
@@ -543,6 +524,18 @@ export default function AppShell() {
     return () => document.body.classList.remove('workspace-mobile-nav-open')
   }, [showMobileSidebar])
 
+  useEffect(() => {
+    if (!showMobileSidebar) {
+      return undefined
+    }
+    function handlePopState() {
+      setSidebarCollapsedState(true)
+      setSidebarCollapsed(true)
+    }
+    window.addEventListener('popstate', handlePopState)
+    return () => window.removeEventListener('popstate', handlePopState)
+  }, [showMobileSidebar])
+
   const closeLauncherDrawer = useCallback(() => {
     setLauncherDrawerOpen(false)
   }, [])
@@ -687,79 +680,6 @@ export default function AppShell() {
           </div>
         ) : null}
 
-        {!isCompactViewport && !useLauncherHomeLayout ? (
-          <div className="workspace-header-floating-controls">
-            <button
-              type="button"
-              className={[
-                'workspace-expand-button',
-                'workspace-expand-button--floating',
-                isWorkspaceExpanded ? 'workspace-expand-button-active' : '',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-              onClick={handleToggleWorkspaceExpanded}
-            >
-              <AppIcon name={isWorkspaceExpanded ? 'compress' : 'expand'} size={16} />
-              <span>{isWorkspaceExpanded ? 'Exit Workspace' : 'Expand Workspace'}</span>
-            </button>
-            <div className="workspace-sync-floating-panel">
-              <span className={syncState.online ? '' : 'text-danger'}>
-                {syncState.online
-                  ? `${syncState.syncing ? 'Syncing' : 'Sync'} ${syncState.pending}${syncState.failed ? ` / F${syncState.failed}` : ''}${syncState.authErrors ? ` / A${syncState.authErrors}` : ''}${syncState.conflicts ? ` / C${syncState.conflicts}` : ''}`
-                  : 'Offline'}
-              </span>
-              <span>{`${syncHealthLabel} | ${rtStatusLabel}`}</span>
-              {syncState.syncing || syncState.runTotal ? (
-                <span>{`Run ${syncState.runProcessed || 0}/${syncState.runTotal || 0} | Pull ${syncState.runPulled || 0}`}</span>
-              ) : null}
-              {manualSyncNote ? <span>{manualSyncNote}</span> : null}
-              <button
-                type="button"
-                className="ghost-light-button small-button"
-                onClick={() => void handleManualSync()}
-                disabled={!syncState.online || manualSyncBusy || syncState.syncing}
-                title="Manual sync now"
-              >
-                {manualSyncBusy || syncState.syncing ? 'Syncing...' : 'Sync now'}
-              </button>
-              <button
-                type="button"
-                className="ghost-light-button small-button"
-                onClick={() => void handleRefreshFromCloud()}
-                disabled={!syncState.online || cloudRefreshBusy || !profile}
-                title="Pull substation and records from cloud into local cache"
-              >
-                {cloudRefreshBusy ? 'Refreshing...' : 'Refresh From Cloud'}
-              </button>
-              {showRepairImportSync ? (
-                <button
-                  type="button"
-                  className="ghost-light-button small-button"
-                  onClick={() => void handleRepairImportSync()}
-                  disabled={!syncState.online || repairSyncBusy || syncState.syncing}
-                  title="Repair imported record ownership and retry sync"
-                >
-                  {repairSyncBusy || syncState.syncing
-                    ? 'Repairing...'
-                    : 'Repair Imported Records & Retry Sync'}
-                </button>
-              ) : null}
-              {isMainAdmin ? (
-                <button
-                  type="button"
-                  className="ghost-light-button small-button"
-                  onClick={() => void handleForceSync()}
-                  disabled={!syncState.online || forceSyncBusy || syncState.syncing}
-                  title="Force sync failed/conflict queue"
-                >
-                  {forceSyncBusy || syncState.syncing ? 'Running...' : 'Force sync'}
-                </button>
-              ) : null}
-            </div>
-          </div>
-        ) : null}
-
         <div className="workspace-header-inner">
           <div className="workspace-header-left">
             {useLauncherHomeLayout ? (
@@ -876,10 +796,102 @@ export default function AppShell() {
             ) : null}
 
             {!useLauncherHomeLayout ? (
+              <div className="workspace-header-toolbar" aria-label="Workspace actions">
+                {!isOfflineLocalSingleUserProfile ? (
+                  <WorkspaceSyncControl
+                    syncState={syncState}
+                    session={session}
+                    profile={profile}
+                    authBusy={authBusy}
+                    manualSyncBusy={manualSyncBusy}
+                    cloudRefreshBusy={cloudRefreshBusy}
+                    forceSyncBusy={forceSyncBusy}
+                    repairSyncBusy={repairSyncBusy}
+                    showRepairImportSync={showRepairImportSync}
+                    isMainAdmin={isMainAdmin}
+                    onManualSync={handleManualSync}
+                    onRefreshFromCloud={handleRefreshFromCloud}
+                    onForceSync={handleForceSync}
+                    onRepairImportSync={handleRepairImportSync}
+                  />
+                ) : null}
+                <button
+                  type="button"
+                  className="header-icon-button"
+                  onClick={() => void handleRefreshFromCloud()}
+                  disabled={!syncState.online || cloudRefreshBusy || !profile}
+                  title="Refresh from cloud"
+                  aria-label="Refresh from cloud"
+                >
+                  <AppIcon name="refresh" size={18} />
+                </button>
+                {!isPhoneViewport ? (
+                  <button
+                    type="button"
+                    className={[
+                      'header-icon-button',
+                      'workspace-expand-button',
+                      isWorkspaceExpanded ? 'workspace-expand-button-active' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    onClick={handleToggleWorkspaceExpanded}
+                    title={isWorkspaceExpanded ? 'Exit expanded workspace' : 'Expand workspace'}
+                    aria-label={isWorkspaceExpanded ? 'Exit expanded workspace' : 'Expand workspace'}
+                  >
+                    <AppIcon name={isWorkspaceExpanded ? 'compress' : 'expand'} size={18} />
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+
+            {!useLauncherHomeLayout ? (
+              <div className="header-substation-pill" id="workspace-substation">
+                {substations.length ? (
+                  <select
+                    className="header-substation-pill-select"
+                    aria-label="Substation"
+                    value={preferredSubstationId}
+                    onChange={(event) => {
+                      const nextValue = event.target.value
+                      setPreferredSubstationIdState(nextValue)
+                      setPreferredSubstationId(nextValue)
+                    }}
+                  >
+                    {isMainAdmin ? <option value="">All substations</option> : null}
+                    {substations.map((substation) => (
+                      <option key={substation.id} value={substation.id}>
+                        {substation.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <>
+                    <span className="header-substation-pill-text">No substation created</span>
+                    {hasGlobalAdminAccess ? (
+                      <button
+                        type="button"
+                        className="header-substation-pill-action"
+                        onClick={() => navigate('/app/substations')}
+                      >
+                        Create
+                      </button>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            ) : null}
+
+            {!useLauncherHomeLayout ? (
               <div ref={dropdownRef} className="workspace-profile-shell">
               <button
                 type="button"
-                className="workspace-profile-button"
+                className={[
+                  'workspace-profile-button',
+                  isPhoneViewport ? 'workspace-profile-button--avatar-only' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
                 onClick={() => setProfileMenuOpen((current) => !current)}
               >
                 <div className="workspace-profile-avatar">
@@ -930,63 +942,7 @@ export default function AppShell() {
               </div>
             ) : null}
 
-            {!useLauncherHomeLayout ? (
-              <label className="header-substation-picker" htmlFor="workspace-substation">
-              <span>Substation</span>
-              {isCompactViewport ? (
-                <span className={syncState.online ? '' : 'text-danger'}>
-                  {syncState.online
-                    ? `${syncState.syncing ? 'Syncing' : 'Sync'} ${syncState.pending}${syncState.failed ? ` / F${syncState.failed}` : ''}${syncState.authErrors ? ` / A${syncState.authErrors}` : ''}${syncState.conflicts ? ` / C${syncState.conflicts}` : ''}`
-                    : 'Offline'}
-                </span>
-              ) : null}
-              {isCompactViewport && (syncState.syncing || syncState.runTotal) ? (
-                <span>{`Run ${syncState.runProcessed || 0}/${syncState.runTotal || 0} | Pull ${syncState.runPulled || 0}`}</span>
-              ) : null}
-              {isCompactViewport && manualSyncNote ? <span>{manualSyncNote}</span> : null}
-              {isCompactViewport ? (
-                <span>{`${syncHealthLabel} | ${rtStatusLabel}`}</span>
-              ) : null}
-              {isCompactViewport ? (
-                <button
-                  type="button"
-                  className="ghost-light-button small-button"
-                  onClick={() => void handleManualSync()}
-                  disabled={!syncState.online || manualSyncBusy || syncState.syncing}
-                  title="Manual sync now"
-                >
-                  {manualSyncBusy || syncState.syncing ? 'Syncing...' : 'Sync now'}
-                </button>
-              ) : null}
-              {isCompactViewport && isMainAdmin ? (
-                <button
-                  type="button"
-                  className="ghost-light-button small-button"
-                  onClick={() => void handleForceSync()}
-                  disabled={!syncState.online || forceSyncBusy || syncState.syncing}
-                  title="Force sync failed/conflict queue"
-                >
-                  {forceSyncBusy || syncState.syncing ? 'Running...' : 'Force sync'}
-                </button>
-              ) : null}
-              <select
-                id="workspace-substation"
-                value={preferredSubstationId}
-                onChange={(event) => {
-                  const nextValue = event.target.value
-                  setPreferredSubstationIdState(nextValue)
-                  setPreferredSubstationId(nextValue)
-                }}
-              >
-                {isMainAdmin ? <option value="">All</option> : null}
-                {substations.map((substation) => (
-                  <option key={substation.id} value={substation.id}>
-                    {substation.name}
-                  </option>
-                ))}
-              </select>
-              </label>
-            ) : null}
+
           </div>
         </div>
       </header>
@@ -1205,7 +1161,7 @@ export default function AppShell() {
             </section>
           ) : null}
 
-          {referenceError ? (
+          {referenceError && !referenceError.toLowerCase().includes('substation') ? (
             <section className="callout warning-callout workspace-inline-note">
               <p>{referenceError}</p>
             </section>

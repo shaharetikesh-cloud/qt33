@@ -38,6 +38,7 @@ import {
 import { firebaseAuth } from '../lib/firebase'
 import { onAuthStateChanged, onIdTokenChanged } from 'firebase/auth'
 import {
+  bindSyncAuthContext,
   handleSyncAuthEvent,
   isProfileSyncReady,
   setSyncAuthProvider,
@@ -105,6 +106,10 @@ export function AuthProvider({ children }) {
     setSession(payload?.session ?? null)
     setProfile(payload?.profile ?? null)
 
+    if (payload?.profile) {
+      bindSyncAuthContext({ profile: payload.profile })
+    }
+
     if (isLocalSqlMode) {
       if (payload?.profile && isProfileSyncReady(payload.profile)) {
         void stabilizeSyncForProfile(payload.profile).catch(() => {})
@@ -161,8 +166,11 @@ export function AuthProvider({ children }) {
 
     setProfile(profile)
     setProfileError(null)
-    if (isLocalSqlMode && isProfileSyncReady(profile)) {
-      void stabilizeSyncForProfile(profile).catch(() => {})
+    bindSyncAuthContext({ profile })
+    if (isProfileSyncReady(profile)) {
+      if (isLocalSqlMode) {
+        void stabilizeSyncForProfile(profile).catch(() => {})
+      }
     }
     return profile
   }, [])
@@ -190,11 +198,14 @@ export function AuthProvider({ children }) {
       const loadedProfile = await loadSupabaseProfile(nextSession.user.id, {
         email: nextSession.user.email || '',
       })
-      if (loadedProfile && isProfileSyncReady(loadedProfile)) {
-        if (isLocalSqlMode) {
-          void stabilizeSyncForProfile(loadedProfile).catch(() => {})
-        } else {
-          handleSyncAuthEvent(event || 'SIGNED_IN', { profile: loadedProfile })
+      if (loadedProfile) {
+        bindSyncAuthContext({ profile: loadedProfile })
+        if (isProfileSyncReady(loadedProfile)) {
+          if (isLocalSqlMode) {
+            void stabilizeSyncForProfile(loadedProfile).catch(() => {})
+          } else {
+            handleSyncAuthEvent(event || 'SIGNED_IN', { profile: loadedProfile })
+          }
         }
       }
     },
@@ -313,8 +324,11 @@ export function AuthProvider({ children }) {
               return
             }
             const currentProfile = profileRef.current
+            if (currentProfile) {
+              bindSyncAuthContext({ profile: currentProfile })
+            }
             handleSyncAuthEvent('TOKEN_REFRESHED', {
-              profile: isProfileSyncReady(currentProfile) ? currentProfile : null,
+              profile: currentProfile || null,
             })
           })
         : () => {}

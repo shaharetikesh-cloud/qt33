@@ -58,8 +58,15 @@ export const SYNC_PAUSE_REASONS = {
   AUTH_403: 'AUTH_403',
   RLS_403: 'RLS_403',
   LOGIN_REQUIRED: 'LOGIN_REQUIRED',
+  PROFILE_SETUP_REQUIRED: 'PROFILE_SETUP_REQUIRED',
+  SYNC_INITIALIZING: 'SYNC_INITIALIZING',
   SYNC_AUTH_CLIENT_MODE_ERROR: 'SYNC_AUTH_CLIENT_MODE_ERROR',
 }
+
+const NON_AUTH_PAUSE_REASONS = new Set([
+  SYNC_PAUSE_REASONS.PROFILE_SETUP_REQUIRED,
+  SYNC_PAUSE_REASONS.SYNC_INITIALIZING,
+])
 
 const SYNC_PAUSE_MESSAGES = {
   [SYNC_PAUSE_REASONS.AUTH_SESSION_MISSING]:
@@ -72,8 +79,21 @@ const SYNC_PAUSE_MESSAGES = {
     'Sync paused: imported records need substation ownership repair.',
   [SYNC_PAUSE_REASONS.LOGIN_REQUIRED]:
     'Sync paused: login required for cloud sync.',
+  [SYNC_PAUSE_REASONS.PROFILE_SETUP_REQUIRED]:
+    'Cloud sync is waiting for profile setup (substation assignment or approval).',
+  [SYNC_PAUSE_REASONS.SYNC_INITIALIZING]:
+    'Cloud sync is starting…',
   [SYNC_PAUSE_REASONS.SYNC_AUTH_CLIENT_MODE_ERROR]:
     'Sync paused: cloud auth client mode mismatch. Please refresh or login again.',
+}
+
+function isAuthPauseReason(reason = '') {
+  const normalized = String(reason || '').trim()
+  return Boolean(normalized) && !NON_AUTH_PAUSE_REASONS.has(normalized)
+}
+
+export function isSyncPauseAuthError(reason = '') {
+  return isAuthPauseReason(reason)
 }
 
 let syncAuthProvider = null
@@ -421,9 +441,9 @@ function pauseSync(reason, { statusCode = 0, message = '' } = {}) {
   syncState.pauseReason = reason
   syncState.pauseMessage = message || SYNC_PAUSE_MESSAGES[reason] || syncState.lastError || ''
   syncState.lastAuthStatusCode = statusCode
-  syncState.realtimePauseReason = reason
+  syncState.realtimePauseReason = isAuthPauseReason(reason) ? reason : 'PAUSED'
   syncState.lastError = syncState.pauseMessage
-  syncState.health = 'auth_error'
+  syncState.health = isAuthPauseReason(reason) ? 'auth_error' : 'waiting'
   clearRealtimeChannels()
   emitSyncState()
 }
@@ -444,8 +464,12 @@ export function bindSyncAuthContext({ profile } = {}) {
   boundSyncProfile = profile || null
   syncAuthBound = isProfileSyncReady(boundSyncProfile)
   syncState.authBound = syncAuthBound
-  if (!syncAuthBound) {
+  if (!profile) {
     pauseSync(SYNC_PAUSE_REASONS.LOGIN_REQUIRED)
+    return false
+  }
+  if (!syncAuthBound) {
+    pauseSync(SYNC_PAUSE_REASONS.PROFILE_SETUP_REQUIRED)
     return false
   }
   clearSyncPause()
@@ -545,6 +569,10 @@ async function assertSyncAuthReady(context = 'erp_records_write') {
       return { ok: false, reason: SYNC_PAUSE_REASONS.AUTH_SESSION_MISSING, session }
     }
     if (!syncAuthBound || !isProfileSyncReady(boundSyncProfile)) {
+      if (session.isAuthenticated && session.authUserId) {
+        pauseSync(SYNC_PAUSE_REASONS.PROFILE_SETUP_REQUIRED)
+        return { ok: false, reason: SYNC_PAUSE_REASONS.PROFILE_SETUP_REQUIRED, session }
+      }
       pauseSync(SYNC_PAUSE_REASONS.LOGIN_REQUIRED)
       return { ok: false, reason: SYNC_PAUSE_REASONS.LOGIN_REQUIRED, session }
     }
@@ -646,12 +674,10 @@ function logStabilizePhase(phase, detail = {}) {
 export async function stabilizeSyncForProfile(profile) {
   try {
     logStabilizePhase('auth')
+    bindSyncAuthContext({ profile })
     if (!isProfileSyncReady(profile)) {
-      pauseSync(SYNC_PAUSE_REASONS.LOGIN_REQUIRED)
       return false
     }
-
-    bindSyncAuthContext({ profile })
     const role = normalizeAccessRole(profile?.role)
     if (role !== 'super_admin') {
       logStabilizePhase('bootstrap', { step: 'ownership-repair' })
@@ -751,12 +777,16 @@ export function handleSyncAuthEvent(event, options = {}) {
     normalized === 'LOGIN_STABILIZED' ||
     normalized === 'INITIAL_SESSION'
   ) {
-    if (!syncAuthBound || !isProfileSyncReady(boundSyncProfile)) {
+    if (!boundSyncProfile) {
       return
     }
 
     if (normalized === 'LOGIN_STABILIZED' || normalized === 'SIGNED_IN' || normalized === 'INITIAL_SESSION') {
       void stabilizeSyncForProfile(boundSyncProfile)
+      return
+    }
+
+    if (!syncAuthBound || !isProfileSyncReady(boundSyncProfile)) {
       return
     }
 
@@ -898,14 +928,119 @@ async function refreshCounters() {
   syncState.authErrors = counts.auth_errors || 0
   syncState.synced = counts.synced
   syncState.conflicts = counts.conflicts || 0
-  syncState.health = syncPaused || syncState.authErrors > 0
-    ? 'auth_error'
-    : syncState.failed > 0
-      ? 'degraded'
-      : syncState.pending > 0
-        ? 'pending'
-        : 'healthy'
+  syncState.health =
+    syncPaused && (isAuthPauseReason(syncPauseReason) || syncState.authErrors > 0)
+      ? 'auth_error'
+      : syncPaused
+        ? 'waiting'
+        : syncState.authErrors > 0
+          ? 'auth_error'
+          : syncState.failed > 0
+            ? 'degraded'
+            : syncState.pending > 0
+              ? 'pending'
+              : 'healthy'
   emitSyncState()
+}
+
+export function getSyncUiPresentation(state = syncState, { session, profile, authBusy } = {}) {
+  const authenticated = Boolean(
+    session?.user ||
+      profile?.id ||
+      syncAuthProvider?.isAuthenticated?.(),
+  )
+  const profileReady = isProfileSyncReady(profile)
+  const pauseReason = String(state.pauseReason || '').trim()
+  const authPause = isAuthPauseReason(pauseReason)
+
+  let tone = 'neutral'
+  if (!state.online) {
+    tone = 'neutral'
+  } else if (state.syncing || pauseReason === SYNC_PAUSE_REASONS.SYNC_INITIALIZING) {
+    tone = 'warning'
+  } else if (state.health === 'auth_error' && authPause) {
+    tone = 'error'
+  } else if (state.health === 'degraded' || state.failed > 0) {
+    tone = 'error'
+  } else if (state.health === 'pending' || state.health === 'waiting' || state.pending > 0) {
+    tone = 'warning'
+  } else if (state.health === 'healthy') {
+    tone = 'success'
+  }
+
+  const healthLabel =
+    !state.online
+      ? 'Offline'
+      : authBusy
+        ? 'Checking session…'
+        : !authenticated
+          ? 'Sign in required'
+          : !profileReady
+            ? 'Profile setup required'
+            : pauseReason === SYNC_PAUSE_REASONS.PROFILE_SETUP_REQUIRED
+              ? 'Awaiting setup'
+              : state.health === 'auth_error'
+                ? pauseReason === SYNC_PAUSE_REASONS.RLS_403 ||
+                    pauseReason === SYNC_PAUSE_REASONS.AUTH_403
+                  ? 'Access restricted'
+                  : pauseReason === SYNC_PAUSE_REASONS.AUTH_401
+                    ? 'Session expired'
+                    : 'Sync authentication issue'
+                : state.health === 'degraded'
+                  ? 'Needs attention'
+                  : state.health === 'pending' || state.pending > 0
+                    ? state.syncing
+                      ? 'Syncing'
+                      : 'Pending upload'
+                    : state.health === 'waiting'
+                      ? 'Paused'
+                      : 'Healthy'
+
+  const realtimeLabel = !state.online
+    ? 'Offline'
+    : !loginStabilized
+      ? 'Connecting'
+      : state.realtimeConnected
+        ? 'Connected'
+        : pauseReason === SYNC_PAUSE_REASONS.PROFILE_SETUP_REQUIRED
+          ? 'Waiting for setup'
+          : syncPaused && authPause
+            ? 'Disconnected'
+            : 'Disconnected'
+
+  const syncStatusLabel = !state.online
+    ? 'Offline'
+    : state.syncing
+      ? 'Syncing'
+      : syncPaused
+        ? healthLabel
+        : state.pending > 0
+          ? `${state.pending} pending`
+          : 'Up to date'
+
+  const showLoginHint =
+    !authenticated &&
+    Boolean(state.pauseMessage) &&
+    (pauseReason === SYNC_PAUSE_REASONS.LOGIN_REQUIRED ||
+      pauseReason === SYNC_PAUSE_REASONS.AUTH_SESSION_MISSING ||
+      pauseReason === SYNC_PAUSE_REASONS.AUTH_401)
+
+  const showSetupHint =
+    authenticated &&
+    (!profileReady ||
+      pauseReason === SYNC_PAUSE_REASONS.PROFILE_SETUP_REQUIRED ||
+      pauseReason === SYNC_PAUSE_REASONS.SYNC_INITIALIZING)
+
+  return {
+    tone,
+    healthLabel,
+    realtimeLabel,
+    syncStatusLabel,
+    showLoginHint,
+    showSetupHint,
+    authenticated,
+    profileReady,
+  }
 }
 
 function listChangedFields(current = {}, incoming = {}) {
@@ -1535,15 +1670,29 @@ function onRealtimeErpRecord(payload) {
 }
 
 export function configureRealtimeSync({ profile, allowedSubstationIds = [], isMainAdmin = false } = {}) {
-  if (!supabase || !profile || !isProfileSyncReady(profile) || !loginStabilized) {
+  if (!supabase || !profile) {
     clearRealtimeChannels()
-    syncState.realtimePauseReason = profile ? SYNC_PAUSE_REASONS.LOGIN_REQUIRED : ''
+    syncState.realtimePauseReason = ''
+    emitSyncState()
+    return
+  }
+  if (!loginStabilized) {
+    clearRealtimeChannels()
+    syncState.realtimePauseReason = SYNC_PAUSE_REASONS.SYNC_INITIALIZING
+    emitSyncState()
+    return
+  }
+  if (!isProfileSyncReady(profile)) {
+    clearRealtimeChannels()
+    syncState.realtimePauseReason = SYNC_PAUSE_REASONS.PROFILE_SETUP_REQUIRED
     emitSyncState()
     return
   }
   if (syncPaused) {
     clearRealtimeChannels()
-    syncState.realtimePauseReason = syncPauseReason || SYNC_PAUSE_REASONS.AUTH_401
+    syncState.realtimePauseReason = isAuthPauseReason(syncPauseReason)
+      ? syncPauseReason || SYNC_PAUSE_REASONS.AUTH_401
+      : 'PAUSED'
     emitSyncState()
     return
   }

@@ -1,13 +1,26 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { localGetDashboardSummary, localTrackVisitor } from '../lib/localApi'
 import AppIcon from '../components/ui/AppIcon'
+import { refreshFromCloudForProfile } from '../lib/unifiedDataService'
 import { isLocalSqlMode, isOfflineLocalSingleUserProfile } from '../lib/runtimeConfig'
 import {
   listDlrRecords,
   loadDlrRecords,
 } from '../lib/unifiedDataService'
+
+const summaryCards = [
+  { key: 'substations', label: 'Substations', icon: 'substation' },
+  { key: 'employees', label: 'Employees', icon: 'employees' },
+  { key: 'dailyLogs', label: 'Daily Logs', icon: 'dailyLog' },
+  { key: 'faultRows', label: 'Fault Rows', icon: 'faults' },
+  { key: 'operators', label: 'Operators', icon: 'users' },
+  { key: 'activeSessions', label: 'Active Sessions', icon: 'session' },
+  { key: 'activeNotices', label: 'Active Notices', icon: 'notice' },
+  { key: 'openFeedback', label: 'Open Feedback', icon: 'feedback' },
+  { key: 'recentLogins24h', label: 'Recent Logins 24h', icon: 'history' },
+]
 
 const quickActions = [
   { to: '/app/daily-log', label: 'Open Daily Log', description: 'Hourly chart entry and feeder analytics.', moduleKey: 'daily_log' },
@@ -41,6 +54,7 @@ function getActivityRows(profile) {
 }
 
 export default function HomePage() {
+  const navigate = useNavigate()
   const {
     profile,
     roleLabel,
@@ -63,6 +77,15 @@ export default function HomePage() {
     recentLogins24h: 0,
   })
   const [visitorStats, setVisitorStats] = useState({ totalVisitors: 0, todayVisitors: 0 })
+  const [cloudRefreshBusy, setCloudRefreshBusy] = useState(false)
+
+  const isCloudDataEmpty =
+    !isOfflineLocalSingleUserProfile &&
+    summary.substations === 0 &&
+    summary.employees === 0 &&
+    summary.dailyLogs === 0 &&
+    summary.faultRows === 0 &&
+    summary.operators === 0
 
   const dashboardTitle = isMainAdmin
     ? 'Main Admin dashboard for all substations and users.'
@@ -180,6 +203,21 @@ export default function HomePage() {
     }
   }, [canViewDailyLog, canViewFaults, profile])
 
+  async function handleRefreshCloud() {
+    if (!profile || cloudRefreshBusy) {
+      return
+    }
+    setCloudRefreshBusy(true)
+    try {
+      await refreshFromCloudForProfile(profile)
+      window.dispatchEvent(new CustomEvent('qt33-cloud-bootstrap-complete'))
+    } catch (error) {
+      console.warn('[dashboard] cloud refresh failed', error)
+    } finally {
+      setCloudRefreshBusy(false)
+    }
+  }
+
   return (
     <div className="page-stack page-stack-dashboard">
       <section className="dashboard-banner">
@@ -206,43 +244,57 @@ export default function HomePage() {
         </div>
       </section>
 
+      {isCloudDataEmpty ? (
+        <section className="dashboard-empty-state content-card">
+          <div className="dashboard-empty-state-icon" aria-hidden="true">
+            <AppIcon name="workspace" size={28} />
+          </div>
+          <h2>No cloud data found</h2>
+          <p className="muted-copy dashboard-empty-state-copy">
+            Create a substation or import from backup/Excel template to start working in this
+            workspace.
+          </p>
+          <div className="dashboard-empty-state-actions">
+            {isMainAdmin ? (
+              <button
+                type="button"
+                className="primary-button"
+                onClick={() => navigate('/app/substations')}
+              >
+                Create Substation
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="ghost-button"
+              onClick={() => navigate('/app/masters')}
+            >
+              Import Data
+            </button>
+            <button
+              type="button"
+              className="ghost-button"
+              onClick={() => void handleRefreshCloud()}
+              disabled={cloudRefreshBusy}
+            >
+              {cloudRefreshBusy ? 'Refreshing…' : 'Refresh Cloud'}
+            </button>
+          </div>
+        </section>
+      ) : null}
+
       <section className="dashboard-summary-grid">
-        <article className="dashboard-stat-card">
-          <span>Substations</span>
-          <strong>{summary.substations}</strong>
-        </article>
-        <article className="dashboard-stat-card">
-          <span>Employees</span>
-          <strong>{summary.employees}</strong>
-        </article>
-        <article className="dashboard-stat-card">
-          <span>Daily Logs</span>
-          <strong>{summary.dailyLogs}</strong>
-        </article>
-        <article className="dashboard-stat-card">
-          <span>Fault Rows</span>
-          <strong>{summary.faultRows}</strong>
-        </article>
-        <article className="dashboard-stat-card">
-          <span>Operators</span>
-          <strong>{summary.operators}</strong>
-        </article>
-        <article className="dashboard-stat-card">
-          <span>Active Sessions</span>
-          <strong>{summary.activeSessions}</strong>
-        </article>
-        <article className="dashboard-stat-card">
-          <span>Active Notices</span>
-          <strong>{summary.activeNotices}</strong>
-        </article>
-        <article className="dashboard-stat-card">
-          <span>Open Feedback</span>
-          <strong>{summary.openFeedback}</strong>
-        </article>
-        <article className="dashboard-stat-card">
-          <span>Recent Logins 24h</span>
-          <strong>{summary.recentLogins24h}</strong>
-        </article>
+        {summaryCards.map((card) => (
+          <article key={card.key} className="dashboard-stat-card dashboard-stat-card-premium">
+            <div className="dashboard-stat-card-head">
+              <span className="dashboard-stat-card-icon" aria-hidden="true">
+                <AppIcon name={card.icon} size={18} />
+              </span>
+              <span>{card.label}</span>
+            </div>
+            <strong>{summary[card.key]}</strong>
+          </article>
+        ))}
       </section>
 
       <section className="dashboard-grid">
