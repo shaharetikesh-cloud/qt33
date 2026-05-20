@@ -206,7 +206,7 @@ export default function AppShell() {
 
   const workspaceRouteKey = useMemo(
     () => getWorkspaceRouteKey(location.pathname, useLauncherHomeLayout),
-    [location.pathname, useLauncherHomeLayout],
+    [location.pathname],
   )
 
   useLayoutEffect(() => {

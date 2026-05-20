@@ -287,7 +287,7 @@ function NativeBackButtonHandler() {
 
     }
 
-  }, [location.pathname, useLauncherHomeLayout])
+  }, [location.pathname])
 
   return null
 }
