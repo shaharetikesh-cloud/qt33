@@ -87,10 +87,18 @@ test('Phase 4 parser and apply modules exist', () => {
   assert.match(read('src/lib/importApply.js'), /export async function applySafeMergeImport/)
 })
 
+test('planner uses modular Excel rows directly for preview', () => {
+  const planner = read('src/lib/importPlanner.js')
+  assert.match(planner, /function extractModuleRecordsFromModular/)
+  assert.match(planner, /normalized\.modular\s*\?\s*extractModuleRecordsFromModular\(normalized\.modular\)/)
+  assert.match(planner, /rows\.map\(\(row\) => normalizeImportRow\(moduleId, row\)\)/)
+})
+
 test('MastersPage wires Excel import and Safe Merge apply', () => {
   const page = read('src/pages/MastersPage.jsx')
   assert.match(page, /parseExcelImportFile/)
   assert.match(page, /handleExcelImportChange/)
   assert.match(page, /Apply Safe Merge/)
   assert.match(page, /applyPlannedImport/)
+  assert.match(page, /mode: IMPORT_PLAN_MODES\.SAFE_MERGE/)
 })

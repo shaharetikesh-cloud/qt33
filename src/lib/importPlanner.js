@@ -233,6 +233,15 @@ export function extractModuleRecordsFromCanonical(data = {}) {
   return byModule
 }
 
+function extractModuleRecordsFromModular(modular = {}) {
+  return Object.fromEntries(
+    IMPORT_MODULE_IDS.map((moduleId) => {
+      const rows = Array.isArray(modular[moduleId]) ? modular[moduleId] : []
+      return [moduleId, rows.map((row) => normalizeImportRow(moduleId, row))]
+    }),
+  )
+}
+
 function buildExistingIndex(records = [], moduleId, resolver = {}) {
   const byId = new Map()
   const byStableKey = new Map()
@@ -543,7 +552,9 @@ export function planWorkspaceImport({
   context.unknownSubstations = new Map()
   context.unknownFeeders = new Map()
 
-  const incomingModules = extractModuleRecordsFromCanonical(incomingData)
+  const incomingModules = normalized.modular
+    ? extractModuleRecordsFromModular(normalized.modular)
+    : extractModuleRecordsFromCanonical(incomingData)
   const existingModules = extractModuleRecordsFromCanonical(currentData)
   const feederIndex = buildFeederIndex(
     [...(currentData.masters?.feeders || []), ...(incomingModules.feeders || [])],

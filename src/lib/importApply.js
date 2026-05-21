@@ -38,6 +38,14 @@ function toText(value) {
   return String(value ?? '').trim()
 }
 
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+}
+
+function recordPayload(record) {
+  return record?.payload && isPlainObject(record.payload) ? record.payload : {}
+}
+
 function plannedRowMap(plan) {
   const byModule = new Map()
   for (const modulePlan of plan.modulePlans || []) {
@@ -176,7 +184,24 @@ function buildDlrRecord(moduleId, row, { substationId, feederId, existingId }) {
   }
 
   if (moduleId === 'daily_log') {
+    const existingRows = Array.isArray(row.rows) ? row.rows : []
+    const existingManualRows = Array.isArray(row.manualRows) ? row.manualRows : []
+    if (existingRows.length || existingManualRows.length) {
+      base.payload = {
+        shift: row.shift || 'General',
+        operatorName: row.operatorName || '',
+        inChargeName: row.inChargeName || '',
+        approvalStatus: row.approvalStatus || 'draft',
+        dayStatus: row.dayStatus || 'draft',
+        rows: existingRows.length ? existingRows : existingManualRows,
+        manualRows: existingManualRows.length ? existingManualRows : existingRows,
+        interruptions: Array.isArray(row.interruptions) ? row.interruptions : [],
+      }
+      return base
+    }
+
     const hourly = row._hourlyEntries || [row]
+    base._partialDailyLogImport = true
     base.payload = {
       shift: row.shift || 'General',
       operatorName: row.operatorName || '',
@@ -282,6 +307,181 @@ function aggregateDailyLogIncoming(rows = []) {
     groups.get(groupKey)._hourlyEntries.push(row)
   }
   return Array.from(groups.values())
+}
+
+function hasFilledValue(value) {
+  if (Array.isArray(value)) {
+    return value.some((item) => hasFilledValue(item))
+  }
+  if (isPlainObject(value)) {
+    return Object.keys(value).length > 0
+  }
+  return value !== undefined && value !== null && String(value).trim() !== ''
+}
+
+function mergeArrayValues(existing = [], incoming = []) {
+  const next = [...existing]
+  incoming.forEach((value, index) => {
+    if (hasFilledValue(value)) {
+      next[index] = value
+    }
+  })
+  return next.length ? next : incoming
+}
+
+function mergeDailyLogRowArrays(existingRows = [], incomingRows = []) {
+  if (!incomingRows.length) {
+    return existingRows
+  }
+  if (!existingRows.length) {
+    return incomingRows
+  }
+
+  const byHour = new Map(existingRows.map((row, index) => [normalizeTimeKey(row?.hour) || `index:${index}`, row]))
+  const usedKeys = new Set()
+  const mergedRows = existingRows.map((existingRow, index) => {
+    const key = normalizeTimeKey(existingRow?.hour) || `index:${index}`
+    const incomingRow =
+      incomingRows.find((row, rowIndex) => (normalizeTimeKey(row?.hour) || `index:${rowIndex}`) === key) ||
+      null
+    if (!incomingRow) {
+      return existingRow
+    }
+    usedKeys.add(key)
+    const incomingReadings = incomingRow.feederReadings || {}
+    const merged = {
+      ...existingRow,
+      ...incomingRow,
+      feederReadings: Object.keys(incomingReadings).length
+        ? {
+            ...(existingRow.feederReadings || {}),
+            ...incomingReadings,
+          }
+        : existingRow.feederReadings || {},
+    }
+    for (const keyName of ['batteryVoltages', 'transformerTaps', 'transformerTemperatures']) {
+      if (Array.isArray(existingRow[keyName]) || Array.isArray(incomingRow[keyName])) {
+        merged[keyName] = mergeArrayValues(existingRow[keyName] || [], incomingRow[keyName] || [])
+      }
+    }
+    return merged
+  })
+
+  incomingRows.forEach((row, index) => {
+    const key = normalizeTimeKey(row?.hour) || `index:${index}`
+    if (!usedKeys.has(key) && !byHour.has(key)) {
+      mergedRows.push(row)
+    }
+  })
+
+  return mergedRows
+}
+
+function interruptionKey(interruption = {}) {
+  const id = toText(interruption.id)
+  if (id) {
+    return `id:${id}`
+  }
+  return [
+    toText(interruption.feederId || interruption.feeder_id),
+    normalizeTimeKey(interruption.fromTime || interruption.from_time),
+    normalizeTimeKey(interruption.toTime || interruption.to_time),
+    toText(interruption.eventType || interruption.event_type || interruption.reason).toLowerCase(),
+  ]
+    .filter(Boolean)
+    .join('::')
+}
+
+function mergeInterruptions(existing = [], incoming = []) {
+  if (!incoming.length) {
+    return existing
+  }
+  const map = new Map()
+  const order = []
+  for (const item of existing) {
+    const key = interruptionKey(item)
+    if (!key) {
+      order.push(item)
+      continue
+    }
+    map.set(key, item)
+    order.push(key)
+  }
+  for (const item of incoming) {
+    const key = interruptionKey(item)
+    if (!key) {
+      order.push(item)
+      continue
+    }
+    if (!map.has(key)) {
+      order.push(key)
+    }
+    map.set(key, { ...(map.get(key) || {}), ...item })
+  }
+  return order.map((item) => (typeof item === 'string' ? map.get(item) : item)).filter(Boolean)
+}
+
+function mergeDailyLogRecord(existingRecord, incomingRecord) {
+  const {
+    _partialDailyLogImport: partialDailyLogImport = false,
+    ...cleanIncomingRecord
+  } = incomingRecord || {}
+  if (!existingRecord) {
+    return cleanIncomingRecord
+  }
+  const existingPayload = recordPayload(existingRecord)
+  const incomingPayload = recordPayload(cleanIncomingRecord)
+  const mergedPayload = {
+    ...existingPayload,
+    ...incomingPayload,
+    rows: mergeDailyLogRowArrays(existingPayload.rows || [], incomingPayload.rows || []),
+    manualRows: mergeDailyLogRowArrays(
+      existingPayload.manualRows || existingPayload.rows || [],
+      incomingPayload.manualRows || incomingPayload.rows || [],
+    ),
+    interruptions: mergeInterruptions(existingPayload.interruptions || [], incomingPayload.interruptions || []),
+  }
+  if (partialDailyLogImport) {
+    for (const key of ['shift', 'operatorName', 'inChargeName', 'approvalStatus', 'dayStatus']) {
+      if (existingPayload[key] !== undefined) {
+        mergedPayload[key] = existingPayload[key]
+      }
+    }
+  }
+  return {
+    ...existingRecord,
+    ...cleanIncomingRecord,
+    id: cleanIncomingRecord.id || existingRecord.id,
+    payload: mergedPayload,
+  }
+}
+
+function findExistingDailyLogRecord(currentData = {}, { id = '', substationId = '', operationalDate = '' } = {}) {
+  const date = normalizeDateKey(operationalDate)
+  const records = currentData.dlrRecords || []
+  if (id) {
+    const byId = records.find((record) => toText(record.id) === toText(id))
+    if (byId) {
+      return byId
+    }
+  }
+  return records.find((record) => {
+    const payload = recordPayload(record)
+    const moduleName = toText(record.moduleName || payload.moduleName)
+    const looksLikeDailyLog =
+      moduleName === 'daily_log' ||
+      Array.isArray(payload.rows) ||
+      Array.isArray(payload.manualRows)
+    return (
+      looksLikeDailyLog &&
+      toText(record.substationId || payload.substationId) === toText(substationId) &&
+      normalizeDateKey(record.operationalDate || payload.operationalDate || payload.date) === date
+    )
+  })
+}
+
+function upsertInterruption(interruptions = [], incoming) {
+  return mergeInterruptions(interruptions, incoming ? [incoming] : [])
 }
 
 /**
@@ -398,12 +598,19 @@ export function buildCanonicalSnapshotFromPlannedRows({
       hourly.feederId = resolveFeederId(hourly, substationId, feederIdMap, [...existingFeeders, ...feeders])
       hourly.substationId = substationId
     }
+    const existingId = firstIndex >= 0 ? existingIdFor('daily_log', firstIndex) : ''
     const record = buildDlrRecord('daily_log', row, {
       substationId,
-      existingId: firstIndex >= 0 ? existingIdFor('daily_log', firstIndex) : '',
+      existingId,
     })
-    dlrRecords.push(record)
-    interruptionBuckets.set(`${substationId}::${record.operationalDate}`, record)
+    const existingRecord = findExistingDailyLogRecord(plan.currentData, {
+      id: existingId,
+      substationId,
+      operationalDate: record.operationalDate,
+    })
+    const mergedRecord = mergeDailyLogRecord(existingRecord, record)
+    dlrRecords.push(mergedRecord)
+    interruptionBuckets.set(`${substationId}::${mergedRecord.operationalDate}`, mergedRecord)
   })
 
   ;(incomingModules.interruptions || []).forEach((row, index) => {
@@ -418,11 +625,16 @@ export function buildCanonicalSnapshotFromPlannedRows({
     const bucketKey = `${substationId}::${date}`
     let parent = interruptionBuckets.get(bucketKey)
     if (!parent) {
+      const existingParent = findExistingDailyLogRecord(plan.currentData, {
+        substationId,
+        operationalDate: date,
+      })
       parent = buildDlrRecord(
         'daily_log',
         { operationalDate: date, substationId, _hourlyEntries: [] },
-        { substationId, existingId: '' },
+        { substationId, existingId: existingParent?.id || '' },
       )
+      parent = mergeDailyLogRecord(existingParent, parent)
       dlrRecords.push(parent)
       interruptionBuckets.set(bucketKey, parent)
     }
@@ -432,8 +644,7 @@ export function buildCanonicalSnapshotFromPlannedRows({
       feederId,
       existingId: existingIdFor('interruptions', index),
     })
-    parent.payload.interruptions = parent.payload.interruptions || []
-    parent.payload.interruptions.push(built.interruption)
+    parent.payload.interruptions = upsertInterruption(parent.payload.interruptions || [], built.interruption)
   })
 
   for (const moduleId of ['maintenance', 'faults', 'battery', 'charge_handover', 'feeder_history_account']) {
