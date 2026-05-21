@@ -61,7 +61,11 @@ export function exportCsv(rows, filename) {
  */
 export function buildWorkbookBlob(sheets, options = {}) {
   const workbook = buildStyledReportWorkbook(sheets, options)
-  const workbookArray = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' })
+  const workbookArray = XLSX.write(workbook, {
+    type: 'array',
+    bookType: 'xlsx',
+    cellStyles: true,
+  })
   return new Blob([workbookArray], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   })
