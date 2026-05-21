@@ -262,7 +262,7 @@ function findDataStartIndex(rows, columns) {
     }
   }
 
-  return { keyRowIndex: 3, headerRowIndex: 4, dataStartIndex: 5 }
+  return { keyRowIndex: 5, headerRowIndex: 6, dataStartIndex: 7 }
 }
 
 function parseWorksheet(sheet, definition) {

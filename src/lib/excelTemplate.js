@@ -19,7 +19,18 @@ export const QT33_IMPORT_TEMPLATE_VERSION = '1'
 export const EXCEL_TEMPLATE_DATA_ENTRY_ROWS = 100
 export const EXCEL_SYSTEM_KEY_ROW_LABEL = 'SYSTEM FIELD ROW — DO NOT EDIT'
 export const EXCEL_SAMPLE_ROW_LABEL = 'SAMPLE — replace/delete before import'
+export const EXCEL_DATA_ENTRY_MARKER = 'DATA ENTRY STARTS BELOW THE SAMPLE ROW'
+export const EXCEL_DO_NOT_EDIT_NOTE =
+  'Do not edit rows above the SAMPLE row (includes hidden system/key rows).'
 export const EXCEL_HELPER_SHEET_NAME = '99_Lists'
+
+/** Values that must not appear in blank entry cells when the workbook is written. */
+export const EXCEL_INVALID_BLANK_CELL_MARKERS = [
+  'NaN',
+  'Invalid Date',
+  '#VALUE!',
+  '#N/A',
+]
 
 /** @type {readonly string[]} */
 export const EXCEL_TEMPLATE_SHEET_ORDER = [
@@ -146,22 +157,67 @@ function applyFreezeAndFilter(worksheet, { freezeAfterRowIndex, headerRowIndex, 
   }
 }
 
+function isBlankCellValue(value) {
+  if (value === null || value === undefined) {
+    return true
+  }
+  if (typeof value === 'number' && !Number.isFinite(value)) {
+    return true
+  }
+  const text = String(value).trim()
+  return !text || text.toLowerCase() === 'nan' || text.toLowerCase() === 'invalid date'
+}
+
+/**
+ * Apply display hints only on cells that already have sample content.
+ * Blank entry rows must stay untyped — forcing t:'d' on empty cells causes visible NaN in Excel.
+ */
 function applyCellFormats(worksheet, formats = []) {
   for (const { rowIndex, colIndex, type, format } of formats) {
     const ref = encodeCellRef(rowIndex, colIndex)
     const cell = worksheet[ref]
-    if (!cell) {
+    if (!cell || isBlankCellValue(cell.v)) {
+      if (cell) {
+        delete worksheet[ref]
+      }
       continue
     }
-    if (type === 'date') {
-      cell.t = 'd'
-      cell.z = format || DATE_FORMAT
-    } else if (type === 'time') {
+
+    const raw = cell.v
+    if (type === 'date' || type === 'time') {
       cell.t = 's'
-      cell.z = format || TIME_FORMAT
+      cell.v = String(cell.w ?? raw)
+      cell.z = format || (type === 'date' ? DATE_FORMAT : TIME_FORMAT)
     } else if (type === 'number') {
-      cell.t = 'n'
-      cell.z = format || NUM_FORMAT
+      const num = Number(raw)
+      if (Number.isFinite(num)) {
+        cell.t = 'n'
+        cell.v = num
+        cell.z = format || NUM_FORMAT
+      } else {
+        cell.t = 's'
+        cell.v = String(raw)
+      }
+    }
+  }
+}
+
+/** Remove stray typed empty cells in the data-entry block (defensive after aoa_to_sheet). */
+function sanitizeDataEntryCells(worksheet, firstDataRowIndex, colCount) {
+  for (
+    let rowIndex = firstDataRowIndex;
+    rowIndex < firstDataRowIndex + EXCEL_TEMPLATE_DATA_ENTRY_ROWS;
+    rowIndex += 1
+  ) {
+    for (let colIndex = 0; colIndex < colCount; colIndex += 1) {
+      const ref = encodeCellRef(rowIndex, colIndex)
+      const cell = worksheet[ref]
+      if (!cell) {
+        continue
+      }
+      if (isBlankCellValue(cell.v)) {
+        delete worksheet[ref]
+      }
     }
   }
 }
@@ -181,9 +237,9 @@ function buildBlankEntryRows(columns, rowCount) {
 }
 
 /**
- * @param {Array<{ key: string, header: string, displayHeader?: string, required?: boolean, type?: string, sample?: string, hidden?: boolean, plannerField?: string, listBucket?: string }>} columns
+ * @param {Array<{ key: string, header: string, displayHeader?: string, required?: boolean, type?: string, sample?: string, hidden?: boolean, plannerField?: string, listBucket?: string, moduleNote?: string }>} columns
  */
-function buildDataSheetAoA({ title, columns = [] }) {
+function buildDataSheetAoA({ title, columns = [], moduleNote = '' }) {
   const headerRow = columns.map((column) => `${humanHeader(column)}${column.required ? ' *' : ''}`)
   const keyRow = columns.map((column) => column.key)
   const systemTagRow = [
@@ -198,16 +254,20 @@ function buildDataSheetAoA({ title, columns = [] }) {
     return column.sample === undefined ? '' : String(column.sample)
   })
 
-  const systemTagRowIndex = 2
-  const keyRowIndex = 3
-  const headerRowIndex = 4
-  const sampleRowIndex = 5
-  const firstDataRowIndex = 6
+  const guideText = moduleNote ? `${DATA_SHEET_GUIDE} ${moduleNote}` : DATA_SHEET_GUIDE
+
+  const systemTagRowIndex = 4
+  const keyRowIndex = 5
+  const headerRowIndex = 6
+  const sampleRowIndex = 7
+  const firstDataRowIndex = 8
 
   return {
     rows: [
       [title],
-      [DATA_SHEET_GUIDE],
+      [guideText],
+      [EXCEL_DO_NOT_EDIT_NOTE],
+      [EXCEL_DATA_ENTRY_MARKER],
       systemTagRow,
       keyRow,
       headerRow,
@@ -225,8 +285,15 @@ function buildDataSheetAoA({ title, columns = [] }) {
 }
 
 function appendSheetFromDefinition(workbook, sheetName, definition) {
-  const { rows, systemTagRowIndex, keyRowIndex, headerRowIndex, sampleRowIndex, columns } =
-    buildDataSheetAoA(definition)
+  const {
+    rows,
+    systemTagRowIndex,
+    keyRowIndex,
+    headerRowIndex,
+    sampleRowIndex,
+    firstDataRowIndex,
+    columns,
+  } = buildDataSheetAoA(definition)
   const worksheet = XLSX.utils.aoa_to_sheet(rows)
 
   const widths = columns.map((column) =>
@@ -239,7 +306,10 @@ function appendSheetFromDefinition(workbook, sheetName, definition) {
       return 28
     }
     if (index === 1) {
-      return 42
+      return 40
+    }
+    if (index === 2 || index === 3) {
+      return 20
     }
     if (index === systemTagRowIndex || index === keyRowIndex) {
       return 16
@@ -268,30 +338,35 @@ function appendSheetFromDefinition(workbook, sheetName, definition) {
   applyPageSetup(worksheet)
 
   const formatCells = []
-  for (
-    let rowIndex = sampleRowIndex;
-    rowIndex < sampleRowIndex + 1 + EXCEL_TEMPLATE_DATA_ENTRY_ROWS;
-    rowIndex += 1
-  ) {
-    columns.forEach((column, colIndex) => {
-      if (column.type && column.type !== 'text') {
-        formatCells.push({ rowIndex, colIndex, type: column.type })
-      }
-    })
-  }
+  columns.forEach((column, colIndex) => {
+    if (column.type && column.type !== 'text') {
+      formatCells.push({ rowIndex: sampleRowIndex, colIndex, type: column.type })
+    }
+  })
   applyCellFormats(worksheet, formatCells)
+  sanitizeDataEntryCells(worksheet, firstDataRowIndex, columns.length)
 
   XLSX.utils.book_append_sheet(workbook, worksheet, sheetName)
 }
 
 function buildInstructionsSheet(workbook) {
   const sections = [
-    ['QT33 Excel Import Template', `Version ${QT33_IMPORT_TEMPLATE_VERSION} — operational data import`],
+    ['QT33 Import Template — Start Here', `Version ${QT33_IMPORT_TEMPLATE_VERSION}`],
     ['', ''],
+    [
+      'Quick start',
+      [
+        '1) Fill only the sheets you need (01–12).',
+        '2) Enter data in rows below the SAMPLE row (नमुना).',
+        '3) Save this .xlsx file.',
+        '4) In QT33 Masters → Import Excel → review preview.',
+        '5) Apply Safe Merge when ready.',
+      ].join(' '),
+    ],
     ['Template purpose', 'Prepare substation, feeder, and operational records for QT33 import preview and merge.'],
     [
       'How to fill',
-      '1) Open the module sheet you need. 2) Keep headers and SAMPLE row unchanged. 3) Enter one record per row below SAMPLE. 4) Save and import through QT33 Masters.',
+      'Open a module sheet → keep headers and SAMPLE row → type one record per row below SAMPLE → import in Masters.',
     ],
     [
       'Required fields',
@@ -333,7 +408,11 @@ function buildInstructionsSheet(workbook) {
     ],
     [
       'What not to change',
-      'Do not rename sheet tabs. Do not delete or reorder header rows. Do not edit the hidden SYSTEM FIELD ROW.',
+      'Do not rename sheet tabs. Do not delete or reorder header rows. Do not edit hidden system/key rows.',
+    ],
+    [
+      'Hidden rows',
+      'SYSTEM FIELD ROW and machine key row are hidden for parser use — leave them unchanged.',
     ],
     [
       'Daily log shape',
@@ -424,6 +503,7 @@ export function getDataSheetDefinitions() {
       sheetName: '03_Daily_Log',
       moduleId: 'daily_log',
       title: 'Daily log — hourly feeder readings',
+      moduleNote: 'Use hour_slot 00:00 to 24:00 (one row per feeder per hour).',
       columns: [
         { key: 'substation_code_or_name', header: 'substation_code_or_name', displayHeader: 'Substation code or name', required: true, sample: 'BAM-01', plannerField: 'substationName' },
         { key: 'log_date', header: 'log_date', displayHeader: 'Log date', required: true, type: 'date', sample: '2026-05-21', plannerField: 'operationalDate' },
@@ -443,6 +523,7 @@ export function getDataSheetDefinitions() {
       sheetName: '04_Interruptions',
       moduleId: 'interruptions',
       title: 'Interruptions',
+      moduleNote: 'Use from_time and to_time in HH:MM (24-hour).',
       columns: [
         { key: 'substation_code_or_name', header: 'substation_code_or_name', displayHeader: 'Substation code or name', required: true, sample: 'BAM-01' },
         { key: 'feeder_code_or_name', header: 'feeder_code_or_name', displayHeader: 'Feeder code or name', required: true, sample: 'Town Feeder', plannerField: 'feederName' },
@@ -557,6 +638,7 @@ export function getDataSheetDefinitions() {
       sheetName: '12_Notices',
       moduleId: 'notices',
       title: 'Notices',
+      moduleNote: 'Use GLOBAL in substation column for all-substation notices.',
       columns: [
         { key: 'substation_code_or_name_or_global', header: 'substation_code_or_name_or_global', displayHeader: 'Substation or GLOBAL', sample: 'GLOBAL' },
         { key: 'notice_date', header: 'notice_date', displayHeader: 'Notice date', required: true, type: 'date', sample: '2026-05-21', plannerField: 'noticeDate' },

@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import * as XLSX from 'xlsx'
 import {
+  EXCEL_DATA_ENTRY_MARKER,
   EXCEL_HELPER_SHEET_NAME,
+  EXCEL_INVALID_BLANK_CELL_MARKERS,
   EXCEL_SHEET_TO_MODULE_ID,
   EXCEL_TEMPLATE_DATA_ENTRY_ROWS,
   EXCEL_TEMPLATE_FULL_SHEET_ORDER,
@@ -59,10 +61,14 @@ test('instructions sheet uses topic/detail columns', () => {
     defval: '',
   })
   const text = rows.flat().join(' ')
+  assert.match(text, /Start Here/)
+  assert.match(text, /Quick start/)
+  assert.match(text, /Safe Merge/)
   assert.match(text, /Template purpose/)
   assert.match(text, /आवश्यक/)
   assert.match(text, /नमुना/)
   assert.match(text, /99_Lists/)
+  assert.match(text, /hidden system\/key rows/)
 })
 
 test('substations sheet has human headers, system tag, sample, and entry rows', () => {
@@ -77,7 +83,49 @@ test('substations sheet has human headers, system tag, sample, and entry rows', 
   assert.match(flat, new RegExp(EXCEL_SYSTEM_KEY_ROW_LABEL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   assert.match(flat, /substation_code/)
   assert.match(flat, new RegExp(EXCEL_SAMPLE_ROW_LABEL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
-  assert.equal(rows.length, 6 + EXCEL_TEMPLATE_DATA_ENTRY_ROWS)
+  assert.match(flat, new RegExp(EXCEL_DATA_ENTRY_MARKER.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+  assert.equal(rows.length, 8 + EXCEL_TEMPLATE_DATA_ENTRY_ROWS)
+})
+
+function collectWorksheetCellTexts(sheet) {
+  const values = []
+  for (const ref of Object.keys(sheet)) {
+    if (ref.startsWith('!')) {
+      continue
+    }
+    const cell = sheet[ref]
+    values.push(String(cell?.w ?? cell?.v ?? ''))
+  }
+  return values
+}
+
+function assertNoInvalidBlankMarkers(values, context) {
+  for (const marker of EXCEL_INVALID_BLANK_CELL_MARKERS) {
+    assert.ok(
+      !values.some((value) => value.includes(marker)),
+      `${context} contains "${marker}"`,
+    )
+  }
+}
+
+test('daily log first blank entry row has no NaN or invalid date text', () => {
+  const workbook = buildQt33ImportTemplateWorkbook()
+  const rows = XLSX.utils.sheet_to_json(workbook.Sheets['03_Daily_Log'], {
+    header: 1,
+    defval: '',
+    raw: true,
+  })
+  const firstBlank = rows[8] || []
+  assertNoInvalidBlankMarkers(firstBlank.map((value) => String(value)), '03_Daily_Log row 9')
+  assert.ok(firstBlank.every((value) => value === '' || value === null || value === undefined))
+})
+
+test('all data sheets avoid NaN and excel error tokens in cells', () => {
+  const workbook = buildQt33ImportTemplateWorkbook()
+  for (const sheetName of listTemplateDataSheetNames()) {
+    const values = collectWorksheetCellTexts(workbook.Sheets[sheetName])
+    assertNoInvalidBlankMarkers(values, sheetName)
+  }
 })
 
 test('daily log sheet documents 25 hour slots in instructions', () => {
