@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import * as XLSX from 'xlsx'
+import XLSX from 'xlsx-js-style'
 import {
   autoWidthColumns,
   buildOfficialTitleBlockRows,
@@ -13,6 +13,11 @@ import {
   normalizeExcelCellValue,
 } from '../src/lib/excelReportStyling.js'
 import { buildWorkbookBlob } from '../src/lib/exportUtils.js'
+import { writeReportWorkbookToArray } from '../src/lib/excelReportXlsx.js'
+
+function cellFillRgb(cell) {
+  return cell?.s?.fill?.fgColor?.rgb || cell?.s?.fgColor?.rgb || ''
+}
 
 test('formatReportSheetName removes invalid characters and caps length', () => {
   assert.equal(formatReportSheetName('Monthly Consumption'), 'Monthly Consumption')
@@ -212,4 +217,48 @@ test('buildWorkbookBlob produces non-empty styled xlsx', () => {
   )
   assert.ok(blob.size > 1500)
   assert.equal(blob.type, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+})
+
+test('exported workbook persists cell fills freeze filter and column widths', () => {
+  const workbook = buildStyledReportWorkbook(
+    [
+      {
+        name: 'Monthly Consumption',
+        rows: [
+          { feederName: 'Town Feeder', status: 'Missing Opening', units: 100, mf: 1.5 },
+        ],
+      },
+      { name: 'Faults', rows: [] },
+    ],
+    {
+      reportContext: {
+        title: 'Month-End Pack',
+        metadata: [
+          ['Substation', 'Sawangi SS'],
+          ['Month', '2026-05'],
+        ],
+      },
+      includeSummarySheet: true,
+    },
+  )
+
+  const beforeWrite = workbook.Sheets['Monthly Consumption']
+  assert.ok(cellFillRgb(beforeWrite.A1))
+  assert.ok(beforeWrite['!views']?.[0]?.ySplit >= 1)
+  assert.ok(beforeWrite['!merges']?.length >= 1)
+
+  const bytes = writeReportWorkbookToArray(workbook)
+  const buffer = Buffer.from(bytes)
+  assert.ok(buffer.includes(Buffer.from('sheetViews')), 'freeze pane XML expected')
+  assert.ok(buffer.includes(Buffer.from('fills')), 'style fills XML expected')
+
+  const reopened = XLSX.read(buffer, { type: 'buffer', cellStyles: true })
+  const dataSheet = reopened.Sheets['Monthly Consumption']
+  assert.ok(cellFillRgb(dataSheet.A1), 'title fill should round-trip')
+  assert.ok(dataSheet['!cols']?.length >= 2, 'column widths should persist')
+  assert.ok(dataSheet['!autofilter']?.ref, 'autofilter should persist')
+  assert.ok(dataSheet['!merges']?.length >= 1, 'merges should persist')
+
+  const warningRef = Object.keys(dataSheet).find((ref) => dataSheet[ref]?.v === 'Missing Opening')
+  assert.ok(warningRef && cellFillRgb(dataSheet[warningRef]), 'warning fill expected')
 })

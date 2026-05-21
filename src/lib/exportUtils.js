@@ -1,5 +1,5 @@
-import * as XLSX from 'xlsx'
 import { buildStyledReportWorkbook } from './excelReportStyling.js'
+import { writeReportWorkbookToArray } from './excelReportXlsx.js'
 
 export function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob)
@@ -61,11 +61,7 @@ export function exportCsv(rows, filename) {
  */
 export function buildWorkbookBlob(sheets, options = {}) {
   const workbook = buildStyledReportWorkbook(sheets, options)
-  const workbookArray = XLSX.write(workbook, {
-    type: 'array',
-    bookType: 'xlsx',
-    cellStyles: true,
-  })
+  const workbookArray = writeReportWorkbookToArray(workbook)
   return new Blob([workbookArray], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   })

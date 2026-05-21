@@ -1,10 +1,9 @@
 /**
- * QT33 Excel report export presentation (SheetJS community xlsx).
- * Uses merges, row heights, column widths, freeze, autofilter, number formats, and
- * cell.s styles (may render in Excel/LibreOffice depending on writer build).
+ * QT33 Excel report export presentation (xlsx-js-style).
+ * Styles, freeze panes, merges, filters, and column widths persist in exported XLSX.
  */
 
-import * as XLSX from 'xlsx'
+import XLSX from './excelReportXlsx.js'
 
 const QT33_BRAND = 'QT33'
 const OFFICIAL_BANNER = `${QT33_BRAND} — MSEDCL Substation Record`
@@ -21,52 +20,57 @@ const MAX_SHEET_NAME_LENGTH = 31
 const COLORS = {
   titleBg: 'FF1F4E79',
   titleText: 'FFFFFFFF',
-  headerBg: 'FFD9E8F7',
-  headerText: 'FF1F2937',
+  metaBg: 'FFBDD7EE',
+  metaText: 'FF1F4E79',
+  tableHeaderBg: 'FF1F4E79',
+  tableHeaderText: 'FFFFFFFF',
   kpiBg: 'FFF3F4F6',
-  warningBg: 'FFFFF3CD',
-  warningText: 'FF92400E',
-  errorBg: 'FFFEE2E2',
+  warningBg: 'FFFFE699',
+  warningText: 'FF7F4F00',
+  errorBg: 'FFF8D7DA',
   errorText: 'FF991B1B',
   lossBg: 'FFFCE7F3',
-  okBg: 'FFDCFCE7',
-  border: 'FFB0B8C4',
+  okBg: 'FFC6EFCE',
+  okText: 'FF006100',
+  totalAmpBg: 'FFE2F0D9',
+  border: 'FF8EA9DB',
 }
 
 const STYLES = {
   title: {
     font: { bold: true, sz: 14, color: { rgb: COLORS.titleText } },
-    fill: { patternType: 'solid', fgColor: { rgb: COLORS.titleBg } },
+    fill: { fgColor: { rgb: COLORS.titleBg } },
     alignment: { vertical: 'center', wrapText: true },
   },
-  subtitle: {
-    font: { bold: true, sz: 12, color: { rgb: COLORS.titleText } },
-    fill: { patternType: 'solid', fgColor: { rgb: COLORS.titleBg } },
+  reportTitle: {
+    font: { bold: true, sz: 12, color: { rgb: COLORS.metaText } },
+    fill: { fgColor: { rgb: COLORS.metaBg } },
+    alignment: { vertical: 'center', wrapText: true },
+  },
+  metaBlock: {
+    font: { sz: 10, color: { rgb: COLORS.metaText } },
+    fill: { fgColor: { rgb: COLORS.metaBg } },
     alignment: { vertical: 'center', wrapText: true },
   },
   meta: {
     font: { sz: 10, color: { rgb: 'FF334155' } },
     alignment: { vertical: 'center', wrapText: true },
   },
-  metaCompact: {
-    font: { sz: 10, italic: true, color: { rgb: 'FF475569' } },
-    alignment: { vertical: 'center', wrapText: true },
-  },
   kpiLabel: {
-    font: { bold: true, sz: 10, color: { rgb: COLORS.headerText } },
-    fill: { patternType: 'solid', fgColor: { rgb: COLORS.kpiBg } },
+    font: { bold: true, sz: 10, color: { rgb: COLORS.metaText } },
+    fill: { fgColor: { rgb: COLORS.kpiBg } },
     alignment: { vertical: 'center' },
     border: thinBorder(),
   },
   kpiValue: {
     font: { sz: 10, color: { rgb: 'FF0F172A' } },
-    fill: { patternType: 'solid', fgColor: { rgb: 'FFFFFFFF' } },
+    fill: { fgColor: { rgb: 'FFFFFFFF' } },
     alignment: { vertical: 'center', wrapText: true },
     border: thinBorder(),
   },
   tableHeader: {
-    font: { bold: true, sz: 10, color: { rgb: COLORS.headerText } },
-    fill: { patternType: 'solid', fgColor: { rgb: COLORS.headerBg } },
+    font: { bold: true, sz: 10, color: { rgb: COLORS.tableHeaderText } },
+    fill: { fgColor: { rgb: COLORS.tableHeaderBg } },
     alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
     border: thinBorder(),
   },
@@ -81,12 +85,16 @@ const STYLES = {
     border: thinBorder(),
   },
   noDataTitle: {
-    font: { bold: true, sz: 11, color: { rgb: COLORS.titleBg } },
+    font: { bold: true, sz: 11, color: { rgb: COLORS.metaText } },
+    fill: { fgColor: { rgb: COLORS.metaBg } },
     alignment: { vertical: 'center', wrapText: true },
+    border: thinBorder(),
   },
   noDataBody: {
     font: { sz: 10, color: { rgb: 'FF475569' } },
+    fill: { fgColor: { rgb: 'FFF8FAFC' } },
     alignment: { vertical: 'center', wrapText: true },
+    border: thinBorder(),
   },
   footerNote: {
     font: { italic: true, sz: 9, color: { rgb: 'FF64748B' } },
@@ -94,38 +102,38 @@ const STYLES = {
   },
   warning: {
     font: { bold: true, sz: 10, color: { rgb: COLORS.warningText } },
-    fill: { patternType: 'solid', fgColor: { rgb: COLORS.warningBg } },
+    fill: { fgColor: { rgb: COLORS.warningBg } },
     alignment: { vertical: 'center', wrapText: true },
     border: thinBorder(),
   },
   error: {
     font: { bold: true, sz: 10, color: { rgb: COLORS.errorText } },
-    fill: { patternType: 'solid', fgColor: { rgb: COLORS.errorBg } },
+    fill: { fgColor: { rgb: COLORS.errorBg } },
     alignment: { vertical: 'center', wrapText: true },
     border: thinBorder(),
   },
   loss: {
     font: { bold: true, sz: 10, color: { rgb: 'FF9D174D' } },
-    fill: { patternType: 'solid', fgColor: { rgb: COLORS.lossBg } },
+    fill: { fgColor: { rgb: COLORS.lossBg } },
     alignment: { vertical: 'center', wrapText: true },
     border: thinBorder(),
   },
   okStatus: {
-    font: { bold: true, sz: 10, color: { rgb: 'FF166534' } },
-    fill: { patternType: 'solid', fgColor: { rgb: COLORS.okBg } },
+    font: { bold: true, sz: 10, color: { rgb: COLORS.okText } },
+    fill: { fgColor: { rgb: COLORS.okBg } },
     alignment: { horizontal: 'center', vertical: 'center' },
     border: thinBorder(),
   },
   noDataStatus: {
-    font: { bold: true, sz: 10, color: { rgb: COLORS.warningText } },
-    fill: { patternType: 'solid', fgColor: { rgb: COLORS.warningBg } },
+    font: { bold: true, sz: 10, color: { rgb: COLORS.errorText } },
+    fill: { fgColor: { rgb: COLORS.errorBg } },
     alignment: { horizontal: 'center', vertical: 'center' },
     border: thinBorder(),
   },
   totalColumn: {
-    font: { bold: true, sz: 10, color: { rgb: COLORS.titleBg } },
-    fill: { patternType: 'solid', fgColor: { rgb: 'FFE0F2FE' } },
-    alignment: { horizontal: 'right', vertical: 'center' },
+    font: { bold: true, sz: 10, color: { rgb: COLORS.metaText } },
+    fill: { fgColor: { rgb: COLORS.totalAmpBg } },
+    alignment: { horizontal: 'right', vertical: 'center', wrapText: true },
     border: thinBorder(),
   },
 }
@@ -518,7 +526,15 @@ function applyStyleToCell(cell, style) {
   if (!cell || !style) {
     return
   }
-  cell.s = { ...(cell.s || {}), ...style }
+  const prev = cell.s || {}
+  cell.s = {
+    ...prev,
+    ...style,
+    font: { ...(prev.font || {}), ...(style.font || {}) },
+    fill: { ...(prev.fill || {}), ...(style.fill || {}) },
+    alignment: { ...(prev.alignment || {}), ...(style.alignment || {}) },
+    border: style.border || prev.border,
+  }
 }
 
 function applyRangeStyle(worksheet, rowIndex, colIndex, style) {
@@ -540,10 +556,23 @@ function addMerge(worksheet, startRow, startCol, endRow, endCol) {
   }
 }
 
+function titleRowStyle(rowIndex) {
+  if (rowIndex === 0) {
+    return STYLES.title
+  }
+  if (rowIndex === 1) {
+    return STYLES.reportTitle
+  }
+  if (rowIndex <= 3) {
+    return STYLES.metaBlock
+  }
+  return STYLES.meta
+}
+
 function applyOfficialTitleStyles(worksheet, titleRowCount, colCount) {
-  const mergeEnd = Math.max(0, Math.min(colCount - 1, 5))
+  const mergeEnd = Math.max(0, Math.min(colCount - 1, 6))
   for (let row = 0; row < titleRowCount; row += 1) {
-    const style = row <= 1 ? (row === 0 ? STYLES.title : STYLES.subtitle) : STYLES.meta
+    const style = titleRowStyle(row)
     for (let col = 0; col <= mergeEnd; col += 1) {
       applyRangeStyle(worksheet, row, col, style)
     }
@@ -567,9 +596,21 @@ function applyTableStyles(worksheet, layout) {
       worksheet,
       headerRowIndex,
       col,
-      isTotalAmp ? { ...STYLES.tableHeader, ...STYLES.totalColumn } : STYLES.tableHeader,
+      isTotalAmp
+        ? {
+            font: { bold: true, sz: 10, color: { rgb: COLORS.metaText } },
+            fill: { fgColor: { rgb: COLORS.totalAmpBg } },
+            alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+            border: thinBorder(),
+          }
+        : STYLES.tableHeader,
     )
   }
+
+  const totalAmpColIndex =
+    presentation === 'daily_log_wide'
+      ? (aoa[headerRowIndex] || []).findIndex((label) => /total\s*amp/i.test(String(label)))
+      : -1
 
   for (let row = headerRowIndex + 1; row < aoa.length; row += 1) {
     const rowValues = aoa[row] || []
@@ -581,7 +622,10 @@ function applyTableStyles(worksheet, layout) {
       const classification = classifyCellDisplayStyle(value, { headerKey })
       const statusStyle = styleForClassification(classification)
       const isNumber = typeof value === 'number' && Number.isFinite(value)
-      const baseStyle = isNumber ? STYLES.tableBodyNumber : STYLES.tableBody
+      let baseStyle = isNumber ? STYLES.tableBodyNumber : STYLES.tableBody
+      if (col === totalAmpColIndex && totalAmpColIndex >= 0) {
+        baseStyle = { ...baseStyle, ...STYLES.totalColumn }
+      }
 
       if (isNoteRow) {
         applyRangeStyle(worksheet, row, col, STYLES.footerNote)
@@ -597,10 +641,13 @@ function applyTableStyles(worksheet, layout) {
 }
 
 function applyNoDataBlockStyles(worksheet, startRow, colCount) {
-  applyRangeStyle(worksheet, startRow, 0, STYLES.noDataTitle)
-  for (let row = startRow + 1; row < startRow + 4; row += 1) {
-    applyRangeStyle(worksheet, row, 0, STYLES.noDataBody)
-    addMerge(worksheet, row, 0, row, Math.max(0, Math.min(colCount - 1, 4)))
+  const mergeEnd = Math.max(0, Math.min(colCount - 1, 5))
+  for (let row = startRow; row < startRow + 4; row += 1) {
+    const style = row === startRow ? STYLES.noDataTitle : STYLES.noDataBody
+    for (let col = 0; col <= mergeEnd; col += 1) {
+      applyRangeStyle(worksheet, row, col, style)
+    }
+    addMerge(worksheet, row, 0, row, mergeEnd)
   }
 }
 
