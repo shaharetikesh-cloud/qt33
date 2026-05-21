@@ -526,3 +526,9 @@ export async function collectIdbBackupData() {
   const scopeRows = await exportIdbBackupScopeRows()
   return buildCanonicalBackupDataFromIdbScopeRows(scopeRows)
 }
+
+/**
+ * Phase 2+ import planning lives in importPlanner.js (preview).
+ * Safe Merge apply: unifiedDataService.applyPlannedImport / importApply.js.
+ * Full restore + legacy id-merge: importBackupSnapshot with mode/full or useLegacyMerge.
+ */

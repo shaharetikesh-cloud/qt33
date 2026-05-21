@@ -14,7 +14,6 @@ const routeToneMap = {
   '/app/notices': 'purple',
   '/app/feedback': 'purple',
   '/app/substations': 'indigo',
-  '/app/employees': 'indigo',
   '/app/masters': 'indigo',
   '/app/users': 'indigo',
   '/app/audit': 'indigo',

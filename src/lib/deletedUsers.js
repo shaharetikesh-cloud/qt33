@@ -1,5 +1,4 @@
-export const ADMIN_DELETED_LOGIN_MESSAGE =
-  'This account has been deleted by admin. Contact administrator.'
+export const ADMIN_DELETED_LOGIN_MESSAGE = 'This account has been deleted.'
 
 export const ADMIN_DELETED_SIGNUP_MESSAGE =
   'This email was deleted by admin. Contact administrator to restore access.'

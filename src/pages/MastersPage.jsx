@@ -3,11 +3,17 @@ import MasterDataManager from '../components/forms/MasterDataManager'
 import { useAuth } from '../context/AuthContext'
 import { Capacitor } from '@capacitor/core'
 import { alertDetailSaved } from '../lib/detailSavedAlert'
-import { exportJson } from '../lib/exportUtils'
+import { downloadBlob, exportJson } from '../lib/exportUtils'
+import {
+  buildQt33ImportTemplateBlob,
+  getQt33ImportTemplateFilename,
+} from '../lib/excelTemplate'
 import { saveBlobToDevice, shareFileUri } from '../lib/shareUtils'
 import { APP_VERSION_NAME } from '../lib/appVersion'
 import {
+  applyPlannedImport,
   buildBackupSnapshot,
+  canApplyPlannedImport,
   deleteMasterRecord,
   deleteUserSubstationMapping,
   getSettingsBundle,
@@ -17,11 +23,16 @@ import {
   loadWorkspaceConfiguration,
   loadUserSubstationMappings,
   loadReferenceData,
+  previewWorkspaceImport,
   saveMasterRecord,
   saveSettingsBundle,
   saveUserSubstationMapping,
+  listDlrRecords,
 } from '../lib/unifiedDataService'
+import { parseExcelImportFile } from '../lib/excelImportParser'
 import { normalizeAccessRole } from '../lib/substationAccess'
+import { IMPORT_PLAN_MODES } from '../lib/importPlanner'
+import { readScope } from '../lib/storageAdapter'
 
 const emptyImportState = {
   error: '',
@@ -34,15 +45,21 @@ function formatBackupFileName(now = new Date()) {
   return `qt33-dlr-backup-${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}-${pad(now.getMinutes())}.json`
 }
 
-function summarizeBackupSnapshot(snapshot) {
-  const validation = inspectBackupSnapshot(snapshot)
+function summarizeImportPreview(plan, meta = {}) {
+  const totals = plan.preview?.totals || null
+  const blockingErrors = totals?.error || 0
   return {
-    backupVersion: validation.backupVersion || snapshot?.backupVersion || 'legacy',
-    appVersion: validation.appVersion || snapshot?.appVersion || 'unknown',
-    exportedAt: validation.exportedAt || snapshot?.exportedAt || snapshot?.created_at || '',
-    counts: validation.counts || snapshot?.counts || null,
-    errors: validation.errors || [],
-    ok: validation.ok,
+    ...meta,
+    ok: Boolean(meta.ok) && blockingErrors === 0,
+    importPlan: plan.preview,
+    importPlanLines: plan.preview?.lines || [],
+    importPlanTotals: totals,
+    unknownSubstations: plan.unknownSubstations || plan.preview?.unknownSubstations || [],
+    unknownFeeders: plan.unknownFeeders || plan.preview?.unknownFeeders || [],
+    importConflicts: plan.conflicts || plan.preview?.conflicts || [],
+    importPlanNote: plan.preview?.applyNote || '',
+    needsUnknownSubstationConfirmation: Boolean(plan.preview?.needsUnknownSubstationConfirmation),
+    sourceType: plan.sourceType || meta.sourceType || 'json_backup',
   }
 }
 
@@ -101,8 +118,29 @@ export default function MastersPage() {
   const [mappings, setMappings] = useState([])
   const [importState, setImportState] = useState(emptyImportState)
   const [pendingImportSnapshot, setPendingImportSnapshot] = useState(null)
+  const [pendingExcelSource, setPendingExcelSource] = useState(null)
+  const [importPlan, setImportPlan] = useState(null)
   const [importMode, setImportMode] = useState('merge')
   const [fullRestoreConfirmed, setFullRestoreConfirmed] = useState(false)
+  const [confirmUnknownSubstations, setConfirmUnknownSubstations] = useState(false)
+  const [useLegacyJsonMerge, setUseLegacyJsonMerge] = useState(false)
+
+  function buildImportWorkspace() {
+    return {
+      substations,
+      feeders,
+      settings,
+      userSubstationMappings: mappings,
+      dlrRecords: listDlrRecords({ profile }),
+      notices: readScope('notice-board', []),
+      assetHistory: readScope('asset-history', []),
+    }
+  }
+
+  const canApplyImport =
+    importPlan &&
+    canApplyPlannedImport(importPlan, { confirmUnknownSubstations }) &&
+    (pendingImportSnapshot || pendingExcelSource)
 
   useEffect(() => {
     let active = true
@@ -256,6 +294,35 @@ export default function MastersPage() {
     alertDetailSaved()
   }
 
+  async function handleDownloadImportTemplate() {
+    try {
+      const blob = buildQt33ImportTemplateBlob()
+      const filename = getQt33ImportTemplateFilename(new Date())
+      if (Capacitor.isNativePlatform()) {
+        const uri = await saveBlobToDevice(blob, filename)
+        await shareFileUri(uri, filename, 'QT33 Excel Import Template')
+        setImportState({
+          error: '',
+          status: `Import template saved. ${filename}`,
+          preview: null,
+        })
+      } else {
+        downloadBlob(blob, filename)
+        setImportState({
+          error: '',
+          status: `Import template downloaded. ${filename}`,
+          preview: null,
+        })
+      }
+    } catch (error) {
+      setImportState({
+        error: error.message,
+        status: '',
+        preview: null,
+      })
+    }
+  }
+
   async function handleBackupExport() {
     try {
       const snapshot = await buildBackupSnapshot(profile)
@@ -298,14 +365,31 @@ export default function MastersPage() {
     try {
       const text = await file.text()
       const parsedSnapshot = JSON.parse(text)
-      const preview = summarizeBackupSnapshot(parsedSnapshot)
+      const validation = inspectBackupSnapshot(parsedSnapshot)
+      const plan = await previewWorkspaceImport(parsedSnapshot, profile, {
+        workspace: buildImportWorkspace(),
+        mode: IMPORT_PLAN_MODES.VALIDATE_ONLY,
+      })
+      const preview = summarizeImportPreview(plan, {
+        backupVersion: validation.backupVersion || parsedSnapshot?.backupVersion || 'legacy',
+        appVersion: validation.appVersion || parsedSnapshot?.appVersion || 'unknown',
+        exportedAt: validation.exportedAt || parsedSnapshot?.exportedAt || parsedSnapshot?.created_at || '',
+        counts: validation.counts || parsedSnapshot?.counts || null,
+        errors: validation.errors || [],
+        ok: validation.ok,
+        sourceType: 'json_backup',
+      })
       setPendingImportSnapshot(parsedSnapshot)
+      setPendingExcelSource(null)
+      setImportPlan(plan)
       setImportMode('merge')
       setFullRestoreConfirmed(false)
+      setConfirmUnknownSubstations(false)
+      setUseLegacyJsonMerge(false)
       setImportState({
         error: preview.ok ? '' : preview.errors.join(' '),
         status: preview.ok
-          ? 'Backup validated. Choose merge or full restore, then confirm import.'
+          ? 'JSON backup validated. Review Safe Merge preview, then apply or choose full restore.'
           : 'Backup validation failed. Import blocked.',
         preview,
       })
@@ -316,6 +400,112 @@ export default function MastersPage() {
         preview: null,
       })
       setPendingImportSnapshot(null)
+      setPendingExcelSource(null)
+      setImportPlan(null)
+    }
+  }
+
+  async function handleExcelImportChange(event) {
+    const file = event.target.files?.[0]
+    if (!file) {
+      return
+    }
+
+    try {
+      const buffer = await file.arrayBuffer()
+      const parsed = parseExcelImportFile(buffer)
+      if (!parsed.ok) {
+        throw new Error(
+          parsed.parseErrors.map((item) => `${item.sheet} row ${item.row}: ${item.message}`).join(' '),
+        )
+      }
+      const plan = await previewWorkspaceImport(parsed, profile, {
+        workspace: buildImportWorkspace(),
+        mode: IMPORT_PLAN_MODES.VALIDATE_ONLY,
+      })
+      const preview = summarizeImportPreview(plan, {
+        ok: true,
+        errors: [],
+        sourceType: 'excel',
+        excelWarnings: parsed.warnings || [],
+      })
+      setPendingExcelSource(parsed)
+      setPendingImportSnapshot(null)
+      setImportPlan(plan)
+      setImportMode('merge')
+      setFullRestoreConfirmed(false)
+      setConfirmUnknownSubstations(false)
+      setImportState({
+        error: preview.ok ? '' : 'Excel import preview has blocking errors.',
+        status: preview.ok
+          ? `Excel parsed (${file.name}). Review preview and apply Safe Merge.`
+          : 'Excel import preview blocked.',
+        preview,
+      })
+    } catch (error) {
+      setImportState({
+        error: error.message,
+        status: '',
+        preview: null,
+      })
+      setPendingExcelSource(null)
+      setImportPlan(null)
+    }
+  }
+
+  async function handleApplySafeMerge() {
+    const source = pendingExcelSource || pendingImportSnapshot
+    if (!source || !importPlan) {
+      return
+    }
+    if (!canApplyPlannedImport(importPlan, { confirmUnknownSubstations })) {
+      setImportState((current) => ({
+        ...current,
+        error: importPlan.preview?.applyNote || 'Import apply is blocked.',
+      }))
+      return
+    }
+
+    try {
+      if (pendingImportSnapshot && useLegacyJsonMerge) {
+        await importBackupSnapshot(
+          {
+            ...pendingImportSnapshot,
+            imported_at: new Date().toISOString(),
+          },
+          profile,
+          { mode: 'merge', useLegacyMerge: true },
+        )
+        setImportState({
+          error: '',
+          status:
+            'Legacy JSON merge applied (id-based). Prefer Safe Merge for duplicate-safe imports.',
+          preview: null,
+        })
+      } else {
+        const result = await applyPlannedImport(source, profile, {
+          workspace: buildImportWorkspace(),
+          confirmUnknownSubstations,
+        })
+        const totals = result.applied || importPlan.preview?.totals || {}
+        setImportState({
+          error: '',
+          status: `Safe Merge applied: ${totals.create || 0} created, ${totals.update || 0} updated, ${totals.skip || 0} skipped, ${totals.duplicate || 0} duplicates skipped.`,
+          preview: null,
+        })
+      }
+      await refreshCollections()
+      setPendingImportSnapshot(null)
+      setPendingExcelSource(null)
+      setImportPlan(null)
+      setConfirmUnknownSubstations(false)
+      setUseLegacyJsonMerge(false)
+    } catch (error) {
+      setImportState({
+        error: error.message,
+        status: '',
+        preview: null,
+      })
     }
   }
 
@@ -342,10 +532,12 @@ export default function MastersPage() {
       await refreshCollections()
       setImportState({
         error: '',
-        status: 'Backup imported successfully. Please restart app once.',
+        status: 'Full backup restore completed. Please restart app once.',
         preview: null,
       })
       setPendingImportSnapshot(null)
+      setPendingExcelSource(null)
+      setImportPlan(null)
       setFullRestoreConfirmed(false)
     } catch (error) {
       setImportState({
@@ -693,7 +885,8 @@ export default function MastersPage() {
           </div>
         </div>
         <p className="muted-copy">
-          Export the full local operational dataset as JSON or import it back for localhost and APK continuity.
+          Export JSON backup or import JSON/Excel with planner preview and Safe Merge apply (duplicate-safe).
+          Full JSON restore remains available with explicit confirmation.
         </p>
         {importState.status ? (
           <div className="callout success-callout">
@@ -720,7 +913,50 @@ export default function MastersPage() {
                 <p>{`Meter changes: ${importState.preview.counts.meterChanges}`}</p>
               </>
             ) : null}
+            {importState.preview.sourceType ? (
+              <p>{`Import source: ${importState.preview.sourceType}`}</p>
+            ) : null}
+            {importState.preview.excelWarnings?.length ? (
+              <p>{`Excel warnings: ${importState.preview.excelWarnings.join('; ')}`}</p>
+            ) : null}
+            {importState.preview.importPlanTotals ? (
+              <p>
+                {`Plan totals: ${importState.preview.importPlanTotals.create} create, ${importState.preview.importPlanTotals.update} update, ${importState.preview.importPlanTotals.skip} skip, ${importState.preview.importPlanTotals.duplicate} duplicate, ${importState.preview.importPlanTotals.error} error, ${importState.preview.importPlanTotals.warning} warning`}
+              </p>
+            ) : null}
+            {importState.preview.importPlanLines?.length ? (
+              <>
+                <p className="import-plan-heading">Import plan preview</p>
+                {importState.preview.importPlanLines.map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+                {importState.preview.importPlanNote ? (
+                  <p>{importState.preview.importPlanNote}</p>
+                ) : null}
+              </>
+            ) : null}
+            {importState.preview.unknownSubstations?.length ? (
+              <p>{`Unknown substations: ${importState.preview.unknownSubstations.length}`}</p>
+            ) : null}
+            {importState.preview.unknownFeeders?.length ? (
+              <p>{`Unknown feeders: ${importState.preview.unknownFeeders.length}`}</p>
+            ) : null}
+            {importState.preview.importConflicts?.length ? (
+              <p>{`Conflicts: ${importState.preview.importConflicts.length}`}</p>
+            ) : null}
           </div>
+        ) : null}
+        {importState.preview?.needsUnknownSubstationConfirmation ? (
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={confirmUnknownSubstations}
+              onChange={(event) => setConfirmUnknownSubstations(event.target.checked)}
+            />
+            <span>
+              I confirm creating unknown substations shown in the preview (required for admin/offline apply).
+            </span>
+          </label>
         ) : null}
         {pendingImportSnapshot ? (
           <div className="backup-import-modes">
@@ -735,8 +971,20 @@ export default function MastersPage() {
                   setFullRestoreConfirmed(false)
                 }}
               />
-              <span>Mode A — Merge import (existing data + backup update by id)</span>
+              <span>Mode A — Safe Merge (planner-gated, duplicate-safe)</span>
             </label>
+            {importMode === 'merge' ? (
+              <label className="checkbox-row muted-copy">
+                <input
+                  type="checkbox"
+                  checked={useLegacyJsonMerge}
+                  onChange={(event) => setUseLegacyJsonMerge(event.target.checked)}
+                />
+                <span>
+                  Compatibility fallback: legacy id-based JSON merge (not duplicate-safe).
+                </span>
+              </label>
+            ) : null}
             <label className="radio-row">
               <input
                 type="radio"
@@ -762,21 +1010,48 @@ export default function MastersPage() {
           </div>
         ) : null}
         <div className="inline-actions">
+          <button
+            type="button"
+            className="ghost-light-button"
+            onClick={() => void handleDownloadImportTemplate()}
+          >
+            Download Excel import template
+          </button>
           <button type="button" className="primary-button" onClick={() => void handleBackupExport()}>
             Export backup
           </button>
           <label className="ghost-light-button file-upload-button" htmlFor="backup-import">
-            Import backup
+            Import JSON backup
           </label>
           <input id="backup-import" type="file" accept=".json,application/json" onChange={(event) => void handleImportChange(event)} hidden />
+          <label className="ghost-light-button file-upload-button" htmlFor="excel-import">
+            Import Excel (.xlsx)
+          </label>
+          <input
+            id="excel-import"
+            type="file"
+            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            onChange={(event) => void handleExcelImportChange(event)}
+            hidden
+          />
           <button
             type="button"
             className="primary-button"
-            onClick={() => void handleConfirmImport()}
-            disabled={!pendingImportSnapshot || !importState.preview?.ok}
+            onClick={() => void handleApplySafeMerge()}
+            disabled={!canApplyImport}
           >
-            Confirm import
+            Apply Safe Merge
           </button>
+          {pendingImportSnapshot && importMode === 'full' ? (
+            <button
+              type="button"
+              className="ghost-light-button"
+              onClick={() => void handleConfirmImport()}
+              disabled={!importState.preview?.ok}
+            >
+              Confirm full restore
+            </button>
+          ) : null}
         </div>
         <p className="muted-copy">{`Backup app version: ${APP_VERSION_NAME}`}</p>
       </section>

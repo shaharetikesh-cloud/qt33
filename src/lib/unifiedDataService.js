@@ -4,6 +4,7 @@ import {
   localDeleteDlrRecord,
   localDeleteMasterRecord,
   localDeleteNotice,
+  localDeleteSubstation,
   localGetSessionActivity,
   localListEmployees,
   localListAppAuditEvents,
@@ -25,6 +26,8 @@ import {
   localSaveSettingsBundle,
   localSaveUserSubstationMapping,
   localUpdateFeedbackEntry,
+  localUpdateSubstation,
+  localCreateSubstation,
 } from './localApi'
 import { isLocalSqlMode } from './runtimeConfig'
 import {
@@ -48,8 +51,22 @@ import {
   validateBackupSnapshot,
   wrapBackupSnapshot,
 } from './backupRestore'
+import {
+  IMPORT_PLAN_MODES,
+  planBackupSnapshotImport,
+  planWorkspaceImport,
+} from './importPlanner'
+import {
+  applySafeMergeImport,
+  canApplyPlannedImport,
+} from './importApply'
 import { bootstrapCloudWorkspaceForProfile } from './cloudBootstrap'
 import { repairPendingImportOwnership, resolveSubstationNameForProfile } from './importOwnershipRepair'
+import {
+  cascadeDeleteFeederData,
+  cascadeDeleteSubstationData,
+  enrichDlrRecordDisplayNames,
+} from './workspaceLifecycle'
 import { isProfileSyncReady, stabilizeSyncForProfile } from './syncEngine'
 
 const MASTERS_SCOPE = 'masters'
@@ -462,7 +479,9 @@ export async function saveMasterRecord(type, record, actor) {
 }
 
 export async function deleteMasterRecord(type, recordId, actor) {
-  if (isLocalSqlMode && isAdminRole(normalizeUserRole(actor?.role))) {
+  if (type === 'feeders') {
+    await cascadeDeleteFeederData(recordId)
+  } else if (isLocalSqlMode && isAdminRole(normalizeUserRole(actor?.role))) {
     await localDeleteMasterRecord(type, recordId)
   }
 
@@ -477,6 +496,69 @@ export async function deleteMasterRecord(type, recordId, actor) {
   recordAuditEvent('master_deleted', actor, {
     type,
     recordId,
+  })
+}
+
+export async function listSubstations(actor) {
+  if (isLocalSqlMode) {
+    try {
+      const rows = await localListSubstations({ actor })
+      const cache = readReferenceCache()
+      writeReferenceCache({
+        ...cache,
+        substations: rows,
+        updatedAt: getNowIso(),
+      })
+      return rows
+    } catch {
+      return readReferenceCache().substations || []
+    }
+  }
+  return readReferenceCache().substations || []
+}
+
+export async function saveSubstation(data, actor) {
+  const isUpdate = Boolean(data?.id)
+  const saved = isUpdate
+    ? await localUpdateSubstation(data.id, data, actor)
+    : await localCreateSubstation(data, actor)
+
+  const cache = readReferenceCache()
+  const substations = isUpdate
+    ? (cache.substations || []).map((item) => (item.id === saved.id ? { ...item, ...saved } : item))
+    : [...(cache.substations || []), saved]
+  writeReferenceCache({
+    ...cache,
+    substations,
+    updatedAt: getNowIso(),
+  })
+
+  recordAuditEvent(isUpdate ? 'substation_updated' : 'substation_created', actor, {
+    substationId: saved.id,
+  })
+
+  return saved
+}
+
+export async function deleteSubstation(substationId, actor) {
+  if (isLocalSqlMode) {
+    await localDeleteSubstation(substationId, actor)
+  } else {
+    await cascadeDeleteSubstationData(substationId, { scheduleSync: false })
+  }
+
+  const cache = readReferenceCache()
+  writeReferenceCache({
+    ...cache,
+    substations: (cache.substations || []).filter((item) => item.id !== substationId),
+    employees: (cache.employees || []).filter(
+      (item) => String(item.substation_id || item.substationId || '') !== String(substationId),
+    ),
+    updatedAt: getNowIso(),
+  })
+
+  recordAuditEvent('substation_deleted', actor, {
+    substationId,
   })
 }
 
@@ -851,6 +933,9 @@ export function listDlrRecords(filters = {}) {
     })
   }
 
+  const masters = readMasters()
+  const substations = readReferenceCache().substations || []
+
   return readDlrRecords()
     .filter((item) => !filters.moduleName || item.moduleName === filters.moduleName)
     .filter((item) => !filters.substationId || item.substationId === filters.substationId)
@@ -871,6 +956,12 @@ export function listDlrRecords(filters = {}) {
       }
       return allowedSubstationIds.includes(substationId)
     })
+    .map((item) =>
+      enrichDlrRecordDisplayNames(item, {
+        substations,
+        feeders: masters.feeders || [],
+      }),
+    )
 }
 
 export async function loadDlrRecords(filters = {}) {
@@ -1309,6 +1400,96 @@ export function inspectBackupSnapshot(snapshot) {
   return validateBackupSnapshot(snapshot)
 }
 
+export { IMPORT_PLAN_MODES, planBackupSnapshotImport, planWorkspaceImport }
+
+/**
+ * Validate-only import plan for JSON backup (and future Excel).
+ * Does not write data; apply remains importBackupSnapshot.
+ */
+export async function previewBackupImport(snapshot, actor, options = {}) {
+  const current = options.current || (await collectBackupData(actor))
+  return planBackupSnapshotImport(snapshot, actor, {
+    ...options,
+    current,
+  })
+}
+
+export { canApplyPlannedImport }
+
+/**
+ * Preview Excel modular source or JSON backup through the import planner.
+ */
+export async function previewWorkspaceImport(source, actor, options = {}) {
+  const current = options.current || (await collectBackupData(actor))
+  const mode =
+    options.mode === IMPORT_PLAN_MODES.SAFE_MERGE
+      ? IMPORT_PLAN_MODES.SAFE_MERGE
+      : IMPORT_PLAN_MODES.VALIDATE_ONLY
+  return planWorkspaceImport({
+    source,
+    profile: actor,
+    mode,
+    workspace: options.workspace || {},
+    current,
+    confirmUnknownSubstations: Boolean(options.confirmUnknownSubstations),
+  })
+}
+
+async function applyMergedCanonicalData(mergedData, actor, meta = {}) {
+  if (isLocalSqlMode && isAdminRole(normalizeUserRole(actor?.role))) {
+    await applyBackupDataToIdb(mergedData, { mode: 'merge', profile: actor })
+    await loadWorkspaceConfiguration(actor)
+    const referenceData = await loadReferenceData(actor)
+    applyCanonicalDataToLocalStorage(
+      {
+        ...mergedData,
+        substations: referenceData.substations,
+        employees: referenceData.employees,
+        referenceCache: {
+          substations: referenceData.substations,
+          employees: referenceData.employees,
+          updatedAt: getNowIso(),
+        },
+      },
+      { mode: 'full' },
+    )
+    if (actor && isProfileSyncReady(actor)) {
+      const substationName = await resolveSubstationNameForProfile(actor)
+      await repairPendingImportOwnership(actor, { substationName })
+      await stabilizeSyncForProfile(actor)
+    }
+  } else {
+    applyCanonicalDataToLocalStorage(mergedData, { mode: 'merge' })
+  }
+
+  recordAuditEvent('backup_imported', actor, {
+    importMode: meta.importMode || 'safe_merge',
+    plannerTotals: meta.plannerTotals || null,
+    importedAt: getNowIso(),
+  })
+
+  return { ok: true, importMode: meta.importMode || 'safe_merge' }
+}
+
+/**
+ * Apply planner-gated Safe Merge (Excel modular source or JSON backup).
+ */
+export async function applyPlannedImport(source, actor, options = {}) {
+  const current = options.current || (await collectBackupData(actor))
+
+  return applySafeMergeImport({
+    source,
+    profile: actor,
+    workspace: options.workspace || {},
+    current,
+    confirmUnknownSubstations: Boolean(options.confirmUnknownSubstations),
+    applyBackupFn: async (partial, meta) => {
+      const merged = mergeBackupData(current, partial)
+      return applyMergedCanonicalData(merged, actor, meta)
+    },
+  })
+}
+
 export async function buildBackupSnapshot(actor) {
   const deviceInfo = {
     platform:
@@ -1331,6 +1512,16 @@ export async function buildBackupSnapshot(actor) {
 
 export async function importBackupSnapshot(snapshot, actor, options = {}) {
   const mode = options.mode === 'full' ? 'full' : 'merge'
+  const useLegacyMerge = options.useLegacyMerge === true
+
+  if (mode === 'merge' && !useLegacyMerge) {
+    return applyPlannedImport(snapshot, actor, {
+      workspace: options.workspace,
+      confirmUnknownSubstations: Boolean(options.confirmUnknownSubstations),
+      current: options.current,
+    })
+  }
+
   const validation = validateBackupSnapshot(snapshot)
 
   if (!validation.ok) {

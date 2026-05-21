@@ -62,6 +62,10 @@ import {
   requiresProfileSubstation,
   validUuidOrNull,
 } from './substationIds'
+import {
+  cascadeDeleteFeederData,
+  cascadeDeleteSubstationData,
+} from './workspaceLifecycle'
 
 const MASTER_COLLECTION_KEYS = ['divisions', 'feeders', 'batterySets', 'transformers']
 const recentWriteFingerprintByScope = new Map()
@@ -223,8 +227,11 @@ async function resolveProfileForFirebaseLogin(user, options = {}) {
     loginInput,
   })
 
+  const substations = await localListSubstations({ actor: null })
+  const mappings = await localListUserSubstationMappings()
+
   try {
-    return assertLoginProfile(profile, debug)
+    return assertLoginProfile(profile, debug, { substations, mappings })
   } catch (error) {
     await signOutFirebaseSession()
     throw error
@@ -1030,6 +1037,11 @@ export async function localSaveMasterRecord(type, data) {
 }
 
 export async function localDeleteMasterRecord(type, recordId) {
+  if (type === 'feeders') {
+    await cascadeDeleteFeederData(recordId)
+    return
+  }
+
   await localDeleteByScope(`masters:${type}`, recordId)
   if (!MASTER_COLLECTION_KEYS.includes(type)) {
     return
@@ -1167,7 +1179,19 @@ export async function localUpdateSubstation(substationId, data, actor = null) {
     'updatedBy',
     'parent_admin_id',
   ])
-  return localSaveByScope('substations', payload)
+  const saved = await localSaveByScope('substations', payload)
+  const { readScope: readCacheScope, writeScope: writeCacheScope, getNowIso: nowIso } = await import(
+    './storageAdapter'
+  )
+  const cache = readCacheScope('reference-cache', { substations: [], employees: [], updatedAt: '' })
+  writeCacheScope('reference-cache', {
+    ...cache,
+    substations: (cache.substations || []).map((item) =>
+      String(item.id) === targetId ? { ...item, ...saved } : item,
+    ),
+    updatedAt: nowIso(),
+  })
+  return saved
 }
 
 export async function localDeleteSubstation(substationId, actor = null) {
@@ -1194,7 +1218,7 @@ export async function localDeleteSubstation(substationId, actor = null) {
       }
     }
   }
-  await localDeleteByScope('substations', targetId)
+  await cascadeDeleteSubstationData(targetId)
   return { ok: true }
 }
 

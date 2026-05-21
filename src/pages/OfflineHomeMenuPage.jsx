@@ -5,6 +5,7 @@ import { getHomeCardTone } from '../lib/homeCardTone'
 import { useAuth } from '../context/AuthContext'
 import { getVisibleNavigationGroups } from '../config/navigation'
 import AppIcon from '../components/ui/AppIcon'
+import MobileAdBanner from '../components/MobileAdBanner'
 import { startRouteLoading } from '../lib/pageLoading'
 
 const labelOverrides = {
@@ -70,6 +71,7 @@ export default function OfflineHomeMenuPage() {
           </Link>
         ))}
       </nav>
+      <MobileAdBanner placement="launcher-home" />
     </div>
   )
 }

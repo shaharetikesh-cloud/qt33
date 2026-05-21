@@ -10,6 +10,7 @@ import {
   exportJson,
   exportWorkbook,
 } from '../../lib/exportUtils'
+import { deriveReportWorkbookContext } from '../../lib/excelReportStyling.js'
 import { exportElementToPdf } from '../../lib/reportPdf'
 import {
   openBlobInNewTab,
@@ -183,16 +184,35 @@ export default function ReportActions({
     })
   }
 
+  function buildExcelWorkbookOptions() {
+    const context = deriveReportWorkbookContext(jsonData, {
+      filenameBase,
+      orientation,
+      source: Array.isArray(jsonData) ? 'Month-End Pack' : jsonData?.title || 'Report',
+    })
+    return {
+      reportContext: jsonData,
+      filenameBase,
+      orientation,
+      title: context.title,
+      substation: context.substation,
+      period: context.period,
+      source: context.source,
+      includeSummarySheet: (workbookSheets?.length || 0) > 1,
+    }
+  }
+
   async function handleExcelExport() {
     await runAsyncAction('excel', async () => {
+      const workbookOptions = buildExcelWorkbookOptions()
       if (nativePlatform) {
-        const blob = buildWorkbookBlob(workbookSheets)
+        const blob = buildWorkbookBlob(workbookSheets, workbookOptions)
         const uri = await saveBlobToDevice(blob, `${filenameBase}.xlsx`)
         await shareFileUri(uri, `${filenameBase}.xlsx`, `${filenameBase} Excel`)
         setStatusMessage('Excel saved and ready to share.')
         await notifyNative('Excel saved')
       } else {
-        exportWorkbook(workbookSheets, `${filenameBase}.xlsx`)
+        exportWorkbook(workbookSheets, `${filenameBase}.xlsx`, workbookOptions)
         setStatusMessage('Excel downloaded.')
       }
       await recordSnapshot('excel')
@@ -268,7 +288,7 @@ export default function ReportActions({
         onClick={() => void handleExcelExport()}
         disabled={busyAction === 'excel'}
       >
-        {busyAction === 'excel' ? 'Preparing...' : 'Excel'}
+        {busyAction === 'excel' ? 'Preparing...' : 'Export Excel'}
       </button>
       {statusMessage ? <span className="muted-copy">{statusMessage}</span> : null}
       {errorMessage ? <span className="text-danger">{errorMessage}</span> : null}

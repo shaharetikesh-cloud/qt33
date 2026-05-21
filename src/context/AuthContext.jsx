@@ -52,10 +52,15 @@ import {
   stashAccountDeletionSuccessMessage,
 } from '../lib/accountDeletion'
 import {
+  LOGIN_MESSAGES,
   PROFILE_NOT_FOUND_LOGIN_MESSAGE,
   lookupLoginProfile,
   logLoginStabilizeV1,
 } from '../lib/profileLookup'
+import {
+  loadSubstationsForAccessCheck,
+  validateUserWorkspaceAccess,
+} from '../lib/workspaceLifecycle'
 
 const AuthContext = createContext(null)
 const OFFLINE_LOCAL_SINGLE_USER_SESSION = {
@@ -154,13 +159,22 @@ export function AuthProvider({ children }) {
 
     if (profile && isDeletedProfile(profile)) {
       setProfile(null)
-      setProfileError('Ha account delete zala aahe. Login permit nahi.')
+      setProfileError(LOGIN_MESSAGES.DELETED)
       return null
     }
 
     if (!profile) {
       setProfile(null)
       setProfileError(PROFILE_NOT_FOUND_LOGIN_MESSAGE)
+      return null
+    }
+
+    try {
+      const accessContext = await loadSubstationsForAccessCheck()
+      validateUserWorkspaceAccess(profile, accessContext)
+    } catch (accessError) {
+      setProfile(null)
+      setProfileError(accessError?.message || LOGIN_MESSAGES.SUBSTATION_REMOVED)
       return null
     }
 
@@ -217,7 +231,17 @@ export function AuthProvider({ children }) {
     if (payload?.profile && isDeletedProfile(payload.profile)) {
       await localSignOut()
       applyAuthPayload({ session: null, profile: null })
-      throw new Error('Ha account delete zala aahe. Login permit nahi.')
+      throw new Error(LOGIN_MESSAGES.DELETED)
+    }
+    if (payload?.profile) {
+      try {
+        const accessContext = await loadSubstationsForAccessCheck()
+        validateUserWorkspaceAccess(payload.profile, accessContext)
+      } catch (accessError) {
+        await localSignOut()
+        applyAuthPayload({ session: null, profile: null })
+        throw accessError
+      }
     }
     if (payload?.session?.user && !payload.session.user.emailVerified) {
       await localSignOut()
@@ -319,8 +343,25 @@ export function AuthProvider({ children }) {
           })
         : () => {}
       const unsubscribeToken = firebaseAuth
-        ? onIdTokenChanged(firebaseAuth, (user) => {
+        ? onIdTokenChanged(firebaseAuth, async (user) => {
             if (!alive || !user) {
+              return
+            }
+            try {
+              const payload = await fetchLocalSession()
+              if (!payload?.profile) {
+                await localSignOut()
+                applyAuthPayload({ session: null, profile: null })
+                setProfileError(LOGIN_MESSAGES.SUBSTATION_REMOVED)
+                return
+              }
+              const accessContext = await loadSubstationsForAccessCheck()
+              validateUserWorkspaceAccess(payload.profile, accessContext)
+              applyAuthPayload(payload)
+            } catch (accessError) {
+              await localSignOut()
+              applyAuthPayload({ session: null, profile: null })
+              setProfileError(accessError?.message || LOGIN_MESSAGES.DISABLED)
               return
             }
             const currentProfile = profileRef.current
@@ -425,7 +466,7 @@ export function AuthProvider({ children }) {
         if (payload?.profile && isDeletedProfile(payload.profile)) {
           await localSignOut()
           applyAuthPayload({ session: null, profile: null })
-          throw new Error('Ha account delete zala aahe. Login permit nahi.')
+          throw new Error(LOGIN_MESSAGES.DELETED)
         }
         applyAuthPayload(payload)
         setRecoveryMode(false)

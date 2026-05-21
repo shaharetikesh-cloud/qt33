@@ -1,10 +1,8 @@
 import { APP_PROFILE } from './appProfile'
-import {
-  ADMIN_DELETED_LOGIN_MESSAGE,
-  PROFILE_NOT_FOUND_LOGIN_MESSAGE,
-} from './deletedUsers'
+import { PROFILE_NOT_FOUND_LOGIN_MESSAGE } from './deletedUsers'
+import { LOGIN_MESSAGES, validateUserWorkspaceAccess } from './workspaceLifecycle'
 
-export { PROFILE_NOT_FOUND_LOGIN_MESSAGE }
+export { PROFILE_NOT_FOUND_LOGIN_MESSAGE, LOGIN_MESSAGES }
 
 function normalizeEmail(value = '') {
   return String(value || '').trim().toLowerCase()
@@ -40,14 +38,6 @@ function isDeletedProfileRow(profile = {}) {
     return true
   }
   return String(profile?.approval_status || '').trim().toLowerCase() === 'deleted'
-}
-
-function isInactiveProfileRow(profile = {}) {
-  return profile?.is_active === false
-}
-
-function isPendingApprovalProfileRow(profile = {}) {
-  return String(profile?.approval_status || '').trim().toLowerCase() === 'pending'
 }
 
 export function logLoginStabilizeV1(payload = {}) {
@@ -176,7 +166,7 @@ export async function lookupLoginProfile(
   return { profile: null, debug }
 }
 
-export function assertLoginProfile(profile, debug = {}) {
+export function assertLoginProfile(profile, debug = {}, options = {}) {
   if (!profile) {
     const firstError = debug.errors?.[0]
     if (firstError?.message) {
@@ -186,18 +176,13 @@ export function assertLoginProfile(profile, debug = {}) {
   }
 
   if (isDeletedProfileRow(profile)) {
-    throw new Error(ADMIN_DELETED_LOGIN_MESSAGE)
+    throw new Error(LOGIN_MESSAGES.DELETED)
   }
 
-  if (isInactiveProfileRow(profile)) {
-    throw new Error('Your account is inactive. Please contact administrator.')
-  }
-
-  if (isPendingApprovalProfileRow(profile)) {
-    throw new Error('Your account is pending admin approval.')
-  }
-
-  return profile
+  return validateUserWorkspaceAccess(profile, {
+    substations: options.substations || [],
+    mappings: options.mappings || [],
+  })
 }
 
 /** @deprecated use lookupLoginProfile */

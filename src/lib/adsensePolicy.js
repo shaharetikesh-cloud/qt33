@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core'
 import { ADSENSE_CLIENT } from './adsenseConfig'
 import { isOfflineLocalSingleUserProfile } from './runtimeConfig'
 
@@ -33,6 +34,7 @@ export function isAdsenseRouteAllowed(pathname) {
 export function canLoadAdsense(pathname) {
   return (
     import.meta.env.PROD &&
+    !Capacitor.isNativePlatform() &&
     !isOfflineLocalSingleUserProfile &&
     isAdsenseRouteAllowed(pathname)
   )

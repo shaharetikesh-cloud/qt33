@@ -12,7 +12,6 @@ import {
 
 const summaryCards = [
   { key: 'substations', label: 'Substations', icon: 'substation' },
-  { key: 'employees', label: 'Employees', icon: 'employees' },
   { key: 'dailyLogs', label: 'Daily Logs', icon: 'dailyLog' },
   { key: 'faultRows', label: 'Fault Rows', icon: 'faults' },
   { key: 'operators', label: 'Operators', icon: 'users' },
@@ -238,8 +237,8 @@ export default function HomePage() {
             <strong>{isOfflineLocalSingleUserProfile ? 'User' : roleLabel}</strong>
           </div>
           <div>
-            <span>Active employees</span>
-            <strong>{summary.activeEmployees}</strong>
+            <span>Operators</span>
+            <strong>{summary.operators}</strong>
           </div>
         </div>
       </section>

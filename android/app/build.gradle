@@ -40,10 +40,13 @@ android {
         versionCode 10
         versionName "1.0.9"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        def admobAppIdPlaceholder = project.findProperty('admobApplicationId')
+            ?: "ca-app-pub-3940256099942544~3347511713"
         manifestPlaceholders = [
             appLabel: appLabelOverride,
             appIcon: appIconOverride,
-            appRoundIcon: appRoundIconOverride
+            appRoundIcon: appRoundIconOverride,
+            admobApplicationId: admobAppIdPlaceholder
         ]
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

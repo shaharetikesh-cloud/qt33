@@ -36,6 +36,7 @@
     "android:apk:offline:release:path": "powershell -NoProfile -Command \"Resolve-Path 'release-artifacts/offline/unified-msedcl-offline-release.apk'\""
   },
   "dependencies": {
+    "@capacitor-community/admob": "^7.2.0",
     "@capacitor/android": "^7.4.3",
     "@capacitor/app": "^7.1.2",
     "@capacitor/cli": "^7.4.3",

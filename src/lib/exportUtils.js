@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx'
-import { slugify } from './reportFormats'
+import { buildStyledReportWorkbook } from './excelReportStyling.js'
 
 export function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob)
@@ -55,26 +55,19 @@ export function exportCsv(rows, filename) {
   downloadBlob(buildCsvBlob(rows), filename)
 }
 
-export function buildWorkbookBlob(sheets) {
-  const workbook = XLSX.utils.book_new()
-
-  ;(sheets || []).forEach((sheet) => {
-    const worksheet = XLSX.utils.json_to_sheet(sheet.rows || [])
-    XLSX.utils.book_append_sheet(
-      workbook,
-      worksheet,
-      slugify(sheet.name || 'Sheet').slice(0, 30) || 'Sheet',
-    )
-  })
-
+/**
+ * @param {Array<{ name?: string, rows?: object[], title?: string, metadata?: object }>} sheets
+ * @param {{ reportContext?: object|Array, filenameBase?: string, orientation?: string, source?: string, includeSummarySheet?: boolean }} [options]
+ */
+export function buildWorkbookBlob(sheets, options = {}) {
+  const workbook = buildStyledReportWorkbook(sheets, options)
   const workbookArray = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' })
   return new Blob([workbookArray], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   })
 }
 
-export function exportWorkbook(sheets, filename) {
-  const blob = buildWorkbookBlob(sheets)
+export function exportWorkbook(sheets, filename, options = {}) {
+  const blob = buildWorkbookBlob(sheets, options)
   downloadBlob(blob, filename)
 }
-

@@ -1,3 +1,6 @@
+/** Phase 6: subscription/plan gating disabled — access is RBAC + approval + substation only. */
+export const SUBSCRIPTION_GATING_ENABLED = false
+
 export function getSubscriptionAccessState(profile) {
   return {
     blocked: false,

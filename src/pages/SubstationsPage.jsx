@@ -1,11 +1,10 @@
 import { useEffect, useState, startTransition } from 'react'
 import { useAuth } from '../context/AuthContext'
 import {
-  localCreateSubstation,
-  localDeleteSubstation,
-  localListSubstations,
-  localUpdateSubstation,
-} from '../lib/localApi'
+  deleteSubstation,
+  listSubstations,
+  saveSubstation,
+} from '../lib/unifiedDataService'
 import { isLocalSqlMode } from '../lib/runtimeConfig'
 
 const emptyForm = {
@@ -39,7 +38,7 @@ export default function SubstationsPage() {
     }
     setError('')
     try {
-      const data = await localListSubstations({ actor: profile })
+      const data = await listSubstations(profile)
       startTransition(() => {
         setSubstations(data)
       })
@@ -65,7 +64,7 @@ export default function SubstationsPage() {
       setError('')
 
       try {
-        const data = await localListSubstations({ actor: profile })
+        const data = await listSubstations(profile)
 
         if (!active) {
           return
@@ -92,16 +91,6 @@ export default function SubstationsPage() {
     }
   }, [profile])
 
-  useEffect(() => {
-    if (!isLocalSqlMode) {
-      return () => {}
-    }
-    const timerId = window.setInterval(() => {
-      void reloadSubstations({ silent: true })
-    }, 5000)
-    return () => window.clearInterval(timerId)
-  }, [profile])
-
   function resetForm() {
     setForm(emptyForm)
     setEditingId('')
@@ -114,9 +103,10 @@ export default function SubstationsPage() {
     setStatus('')
 
     try {
-      const saved = editingId
-        ? await localUpdateSubstation(editingId, form, profile)
-        : await localCreateSubstation(form, profile)
+      const saved = await saveSubstation(
+        editingId ? { ...form, id: editingId } : form,
+        profile,
+      )
       resetForm()
       setStatus(editingId ? 'Substation update zala.' : 'Substation create zala.')
       startTransition(() => {
@@ -143,7 +133,7 @@ export default function SubstationsPage() {
     setError('')
     setStatus('')
     try {
-      await localDeleteSubstation(substationId, profile)
+      await deleteSubstation(substationId, profile)
       startTransition(() => {
         setSubstations((current) => current.filter((item) => item.id !== substationId))
       })

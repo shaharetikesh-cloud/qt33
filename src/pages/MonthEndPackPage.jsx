@@ -263,7 +263,15 @@ export default function MonthEndPackPage() {
           filenameBase={`month-end-pack-${filters.monthKey}-${substation?.name || 'substation'}`}
           orientation={report.orientation}
           pageSize={report.pageSize}
-          jsonData={sections}
+          jsonData={{
+            title: report.title,
+            metadata: [
+              ['Substation', substation?.name || '-'],
+              ['Month', filters.monthKey],
+              ['Sections', String(sections.length)],
+            ],
+            orientation: report.orientation,
+          }}
           csvRows={report.rows}
           workbookSheets={sections.flatMap((section) =>
             section.tables?.length

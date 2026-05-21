@@ -103,8 +103,6 @@ const ChargeHandoverPage = lazy(() => import('./pages/ChargeHandoverPage'))
 
 const DailyLogPage = lazy(() => import('./pages/DailyLogPage'))
 
-const EmployeesPage = lazy(() => import('./pages/EmployeesPage'))
-
 const FeedbackPage = lazy(() => import('./pages/FeedbackPage'))
 
 const FaultsPage = lazy(() => import('./pages/FaultsPage'))
@@ -760,21 +758,7 @@ export default function App() {
 
             />
 
-            <Route
-
-              path="employees"
-
-              element={
-
-                <ModulePage moduleKey="employees">
-
-                  <EmployeesPage />
-
-                </ModulePage>
-
-              }
-
-            />
+            <Route path="employees" element={<Navigate to="/app" replace />} />
 
             <Route
 
