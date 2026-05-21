@@ -71,7 +71,7 @@ export default function OfflineHomeMenuPage() {
           </Link>
         ))}
       </nav>
-      <MobileAdBanner placement="launcher-home" />
+      <MobileAdBanner placement="home-bottom" />
     </div>
   )
 }

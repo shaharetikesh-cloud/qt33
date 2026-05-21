@@ -20,6 +20,7 @@ import {
   shareFileUri,
 } from '../../lib/shareUtils'
 import { saveReportSnapshot } from '../../lib/unifiedDataService'
+import { notifyPrintPreviewAdAction } from '../../lib/mobileAds'
 
 export default function ReportActions({
   documentRef,
@@ -94,6 +95,7 @@ export default function ReportActions({
   }
 
   async function handlePreviewPdf() {
+    notifyPrintPreviewAdAction()
     await runAsyncAction('preview', async () => {
       const blob = await buildPdfBlob()
 
@@ -126,6 +128,7 @@ export default function ReportActions({
   }
 
   async function handlePrintPdf() {
+    notifyPrintPreviewAdAction()
     await runAsyncAction('print', async () => {
       const blob = await buildPdfBlob()
       if (nativePlatform) {

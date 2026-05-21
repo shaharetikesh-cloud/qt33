@@ -60,11 +60,31 @@ function copyArtifact(source, target) {
   fs.copyFileSync(source, target)
 }
 
+function readConnectedEnvValue(key) {
+  const envPath = path.join(rootDir, '.env.connected')
+  if (!fs.existsSync(envPath)) {
+    return ''
+  }
+  const content = fs.readFileSync(envPath, 'utf8')
+  const match = content.match(new RegExp(`^${key}=(.+)$`, 'm'))
+  return match ? String(match[1]).trim() : ''
+}
+
+function getConnectedAdmobApplicationId() {
+  return (
+    readConnectedEnvValue('VITE_ADMOB_APP_ID') ||
+    readConnectedEnvValue('VITE_ADMOB_APP_ID_CONNECTED') ||
+    'ca-app-pub-2550659541295125~1604750963'
+  )
+}
+
 console.log('[connected-build] Cleaning dist and building connected web bundle…')
 cleanDist()
 run(getCommand('npm'), ['run', 'build:connected'], { cwd: rootDir })
 run('node', ['scripts/assert-dist-profile.mjs', 'connected'], { cwd: rootDir })
 run(getCommand('npm'), ['run', 'android:sync'], { cwd: rootDir })
+
+const admobApplicationId = getConnectedAdmobApplicationId()
 
 const gradleArgs = [
   'assembleRelease',
@@ -72,6 +92,7 @@ const gradleArgs = [
   '-PconnectedBuild=true',
   '-PofflineBuild=false',
   '-PappIdOverride=com.qt33.connected',
+  `-PadmobApplicationId=${admobApplicationId}`,
 ]
 
 run(process.platform === 'win32' ? 'gradlew.bat' : './gradlew', gradleArgs, { cwd: androidDir })

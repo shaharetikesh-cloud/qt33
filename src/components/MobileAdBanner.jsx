@@ -3,14 +3,17 @@ import { useLocation } from 'react-router-dom'
 import { canShowMobileBannerOnRoute, isAdMobRuntimeEnabled } from '../lib/adMobConfig'
 import { hideMobileLauncherBanner, showMobileLauncherBanner } from '../lib/mobileAds'
 
+const HOME_BANNER_PLACEMENTS = new Set(['launcher-home', 'home-bottom'])
+
 /**
- * Phase 7: low-distraction native banner on launcher home only.
- * Mount only on OfflineHomeMenuPage — not global AppShell.
+ * Native bottom banner on launcher home (`/app`) only — Connected + Offline.
+ * Mount on OfflineHomeMenuPage; never on data-entry routes or AppShell global.
  */
 export default function MobileAdBanner({ placement = 'launcher-home' }) {
   const { pathname } = useLocation()
   const routeAllowed = canShowMobileBannerOnRoute(pathname)
-  const enabled = isAdMobRuntimeEnabled() && routeAllowed && placement === 'launcher-home'
+  const enabled =
+    isAdMobRuntimeEnabled() && routeAllowed && HOME_BANNER_PLACEMENTS.has(placement)
 
   useEffect(() => {
     if (!enabled) {

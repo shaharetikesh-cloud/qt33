@@ -662,6 +662,16 @@
   margin-top: 0.35rem;
 }
 
+/* Reserve space when native AdMob banner is shown (avoids nav bar / content overlap). */
+html[data-mobile-ad-banner='active'] .app-shell-launcher-home .offline-home-page,
+html[data-mobile-ad-banner='active'] .app-shell-connected-mobile .offline-home-page--connected {
+  padding-bottom: max(4.75rem, calc(env(safe-area-inset-bottom) + 3.75rem));
+}
+
+html[data-mobile-ad-banner='active'] .app-shell-connected-mobile[data-workspace-route='home-menu'] .workspace-content-shell {
+  padding-bottom: max(4.75rem, calc(env(safe-area-inset-bottom) + 3.75rem));
+}
+
 .native-update-prompt {
   margin: 0.5rem 0.75rem 0;
   padding: 0.65rem 0.75rem;

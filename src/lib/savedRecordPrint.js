@@ -1,3 +1,5 @@
+import { notifyPrintPreviewAdAction } from './mobileAds'
+
 /** Trigger the standard ReportActions print control on a ref container. */
 export function triggerReportPrint(reportActionsRef) {
   reportActionsRef.current?.querySelector('[data-report-action="print-pdf"]')?.click()
@@ -13,6 +15,7 @@ export function scrollToElement(elementId) {
 
 /** Print a single DOM subtree (used for local-scope history events). */
 export function printHtmlElement(element) {
+  notifyPrintPreviewAdAction()
   if (!element || typeof window === 'undefined') {
     return
   }
