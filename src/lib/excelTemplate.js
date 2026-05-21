@@ -1,20 +1,25 @@
 /**
- * QT33 Excel import workbook template (Phase 3 — generate only, no parse/apply).
- * Column keys align with importPlanner / importStableKeys for a future Excel parser.
+ * QT33 Excel import workbook template (Phase 3 / 3A).
+ * Column keys align with importPlanner / importStableKeys; parsed by excelImportParser.
  *
- * Styling: SheetJS community (xlsx) supports column widths, freeze panes, and autofilter.
- * Rich cell colors/fonts require SheetJS Pro; required fields are marked with * in headers.
+ * SheetJS community (xlsx): column widths, row hide, merges, freeze, autofilter, page setup.
+ * Rich fonts/colors and Excel data-validation dropdowns are NOT written by community xlsx
+ * (see 99_Lists for pick-list reference). Required fields use * in the human header row.
  */
 
 import * as XLSX from 'xlsx'
 import { IMPORT_MODULE_IDS } from './importStableKeys.js'
 
-/** Matches dailyLog.js DAILY_LOG_HOURS (00:00 … 24:00) without importing the full module. */
+/** Matches dailyLog.js DAILY_LOG_HOURS (00:00 … 24:00). */
 const DAILY_LOG_HOUR_LABELS = Array.from({ length: 25 }, (_, index) =>
   `${String(index).padStart(2, '0')}:00`,
 )
 
 export const QT33_IMPORT_TEMPLATE_VERSION = '1'
+export const EXCEL_TEMPLATE_DATA_ENTRY_ROWS = 100
+export const EXCEL_SYSTEM_KEY_ROW_LABEL = 'SYSTEM FIELD ROW — DO NOT EDIT'
+export const EXCEL_SAMPLE_ROW_LABEL = 'SAMPLE — replace/delete before import'
+export const EXCEL_HELPER_SHEET_NAME = '99_Lists'
 
 /** @type {readonly string[]} */
 export const EXCEL_TEMPLATE_SHEET_ORDER = [
@@ -33,6 +38,12 @@ export const EXCEL_TEMPLATE_SHEET_ORDER = [
   '12_Notices',
 ]
 
+/** Full workbook tab order including helper sheets. */
+export const EXCEL_TEMPLATE_FULL_SHEET_ORDER = [
+  ...EXCEL_TEMPLATE_SHEET_ORDER,
+  EXCEL_HELPER_SHEET_NAME,
+]
+
 /** Sheet tab name → importPlanner module id */
 export const EXCEL_SHEET_TO_MODULE_ID = {
   '01_Substations': 'substations',
@@ -49,11 +60,25 @@ export const EXCEL_SHEET_TO_MODULE_ID = {
   '12_Notices': 'notices',
 }
 
+export const EXCEL_LIST_BUCKETS = {
+  status: ['active', 'inactive'],
+  voltage_level: ['33', '11', '0.415'],
+  priority: ['low', 'normal', 'high', 'urgent'],
+  load_shedding_flag: ['yes', 'no'],
+  work_status: ['pending', 'in_progress', 'completed'],
+  event_type: ['installed', 'repaired', 'replaced', 'inspected', 'maintenance', 'fault'],
+  charger_status: ['normal', 'fault', 'off', 'charging'],
+  feeder_type_category: ['agriculture', 'village', 'industrial', 'express', 'mixed'],
+}
+
 const DATE_FORMAT = 'yyyy-mm-dd'
 const TIME_FORMAT = 'hh:mm'
 const NUM_FORMAT = '0.00'
 
 const DAILY_LOG_HOUR_EXAMPLES = `${DAILY_LOG_HOUR_LABELS[0]}, ${DAILY_LOG_HOUR_LABELS[6]}, ${DAILY_LOG_HOUR_LABELS[12]}, ${DAILY_LOG_HOUR_LABELS[24]} (25 slots 00:00–24:00)`
+
+const DATA_SHEET_GUIDE =
+  'Fill this sheet only if you want to import this module. Required columns are marked with * (आवश्यक). Start entering data in the blank rows below the SAMPLE row (नमुना).'
 
 function colIndexToLetter(index) {
   let n = index + 1
@@ -70,28 +95,54 @@ function encodeCellRef(rowIndex, colIndex) {
   return `${colIndexToLetter(colIndex)}${rowIndex + 1}`
 }
 
+function humanHeader(column) {
+  return column.displayHeader || column.header
+}
+
 function applyColumnWidths(worksheet, widths = []) {
   worksheet['!cols'] = widths.map((width) => ({
-    wch: Math.max(8, Math.min(48, width)),
+    wch: Math.max(10, Math.min(52, width)),
   }))
 }
 
-function applyFreezeAndFilter(worksheet, { headerRowIndex, colCount, dataRowCount = 500 }) {
+function applyRowHeights(worksheet, rowHeights = []) {
+  worksheet['!rows'] = rowHeights.map((height) => (height ? { hpt: height } : {}))
+}
+
+function applyTitleMerge(worksheet, colCount) {
+  if (colCount < 2) {
+    return
+  }
+  worksheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: colCount - 1 } }]
+}
+
+function applyPageSetup(worksheet) {
+  worksheet['!pageSetup'] = {
+    orientation: 'landscape',
+    fitToWidth: 1,
+    fitToHeight: 0,
+    paperSize: 9,
+  }
+  worksheet['!margins'] = { left: 0.5, right: 0.5, top: 0.6, bottom: 0.6, header: 0.3, footer: 0.3 }
+}
+
+function applyFreezeAndFilter(worksheet, { freezeAfterRowIndex, headerRowIndex, colCount }) {
   const lastCol = colIndexToLetter(Math.max(0, colCount - 1))
-  const headerRow = headerRowIndex + 1
-  const filterEndRow = headerRow + dataRowCount
+  const headerExcelRow = headerRowIndex + 1
+  const freezeExcelRow = freezeAfterRowIndex + 1
+  const filterEndRow = freezeAfterRowIndex + 1 + EXCEL_TEMPLATE_DATA_ENTRY_ROWS + 5
 
   worksheet['!views'] = [
     {
       state: 'frozen',
       xSplit: 0,
-      ySplit: headerRow,
-      topLeftCell: `A${headerRow + 1}`,
-      activeCell: `A${headerRow + 1}`,
+      ySplit: freezeExcelRow,
+      topLeftCell: `A${freezeExcelRow + 1}`,
+      activeCell: `A${freezeExcelRow + 1}`,
     },
   ]
   worksheet['!autofilter'] = {
-    ref: `A${headerRow}:${lastCol}${filterEndRow}`,
+    ref: `A${headerExcelRow}:${lastCol}${filterEndRow}`,
   }
 }
 
@@ -115,47 +166,92 @@ function applyCellFormats(worksheet, formats = []) {
   }
 }
 
-/**
- * @param {Array<{ key: string, header: string, required?: boolean, type?: string, sample?: string, hidden?: boolean, plannerField?: string }>} columns
- */
-function buildDataSheetAoA({ title, moduleId, notes = [], columns = [] }) {
-  const plannerNote = `Planner module: ${moduleId} | Maps to importStableKeys / importPlanner (future Excel import).`
-  const headerRow = columns.map((column) => `${column.header}${column.required ? ' *' : ''}`)
-  const keyRow = columns.map((column) => column.key)
-  const sampleRow = columns.map((column) =>
-    column.sample === undefined ? '' : String(column.sample),
-  )
+function hideWorksheetRow(worksheet, rowIndex) {
+  if (!worksheet['!rows']) {
+    worksheet['!rows'] = []
+  }
+  while (worksheet['!rows'].length <= rowIndex) {
+    worksheet['!rows'].push({})
+  }
+  worksheet['!rows'][rowIndex] = { ...(worksheet['!rows'][rowIndex] || {}), hidden: true }
+}
 
-  const noteCount = notes.length
-  const keyRowIndex = 3 + noteCount
-  const headerRowIndex = keyRowIndex + 1
-  const sampleRowIndex = headerRowIndex + 1
+function buildBlankEntryRows(columns, rowCount) {
+  return Array.from({ length: rowCount }, () => columns.map(() => ''))
+}
+
+/**
+ * @param {Array<{ key: string, header: string, displayHeader?: string, required?: boolean, type?: string, sample?: string, hidden?: boolean, plannerField?: string, listBucket?: string }>} columns
+ */
+function buildDataSheetAoA({ title, columns = [] }) {
+  const headerRow = columns.map((column) => `${humanHeader(column)}${column.required ? ' *' : ''}`)
+  const keyRow = columns.map((column) => column.key)
+  const systemTagRow = [
+    EXCEL_SYSTEM_KEY_ROW_LABEL,
+    ...columns.slice(1).map(() => ''),
+  ]
+
+  const sampleRow = columns.map((column, index) => {
+    if (index === 0) {
+      return EXCEL_SAMPLE_ROW_LABEL
+    }
+    return column.sample === undefined ? '' : String(column.sample)
+  })
+
+  const systemTagRowIndex = 2
+  const keyRowIndex = 3
+  const headerRowIndex = 4
+  const sampleRowIndex = 5
+  const firstDataRowIndex = 6
 
   return {
     rows: [
       [title],
-      ...notes.map((line) => [line]),
-      [plannerNote],
+      [DATA_SHEET_GUIDE],
+      systemTagRow,
       keyRow,
       headerRow,
       sampleRow,
+      ...buildBlankEntryRows(columns, EXCEL_TEMPLATE_DATA_ENTRY_ROWS),
     ],
+    systemTagRowIndex,
     keyRowIndex,
     headerRowIndex,
     sampleRowIndex,
+    firstDataRowIndex,
     columns,
     keyRow,
   }
 }
 
 function appendSheetFromDefinition(workbook, sheetName, definition) {
-  const { rows, headerRowIndex, sampleRowIndex, columns } = buildDataSheetAoA(definition)
+  const { rows, systemTagRowIndex, keyRowIndex, headerRowIndex, sampleRowIndex, columns } =
+    buildDataSheetAoA(definition)
   const worksheet = XLSX.utils.aoa_to_sheet(rows)
 
   const widths = columns.map((column) =>
-    Math.max(String(column.header).length + (column.required ? 2 : 0), 12),
+    Math.max(String(humanHeader(column)).length + (column.required ? 2 : 0), 14),
   )
   applyColumnWidths(worksheet, widths)
+
+  const rowHeights = rows.map((_, index) => {
+    if (index === 0) {
+      return 28
+    }
+    if (index === 1) {
+      return 42
+    }
+    if (index === systemTagRowIndex || index === keyRowIndex) {
+      return 16
+    }
+    if (index === headerRowIndex || index === sampleRowIndex) {
+      return 22
+    }
+    return 18
+  })
+  applyRowHeights(worksheet, rowHeights)
+  hideWorksheetRow(worksheet, systemTagRowIndex)
+  hideWorksheetRow(worksheet, keyRowIndex)
 
   columns.forEach((column, colIndex) => {
     if (column.hidden) {
@@ -163,13 +259,20 @@ function appendSheetFromDefinition(workbook, sheetName, definition) {
     }
   })
 
+  applyTitleMerge(worksheet, columns.length)
   applyFreezeAndFilter(worksheet, {
+    freezeAfterRowIndex: sampleRowIndex,
     headerRowIndex,
     colCount: columns.length,
   })
+  applyPageSetup(worksheet)
 
   const formatCells = []
-  for (const rowIndex of [sampleRowIndex]) {
+  for (
+    let rowIndex = sampleRowIndex;
+    rowIndex < sampleRowIndex + 1 + EXCEL_TEMPLATE_DATA_ENTRY_ROWS;
+    rowIndex += 1
+  ) {
     columns.forEach((column, colIndex) => {
       if (column.type && column.type !== 'text') {
         formatCells.push({ rowIndex, colIndex, type: column.type })
@@ -182,42 +285,110 @@ function appendSheetFromDefinition(workbook, sheetName, definition) {
 }
 
 function buildInstructionsSheet(workbook) {
-  const rows = [
-    ['QT33 Excel Import Template'],
-    [`Version: ${QT33_IMPORT_TEMPLATE_VERSION}`],
-    [''],
-    ['How to use'],
-    ['1. Fill data sheets starting below the SAMPLE row (do not change header row).'],
-    ['2. Required columns are marked with * in the header row.'],
-    ['3. Use substation_code_or_name that matches 01_Substations (code or name).'],
-    ['4. Use feeder_code_or_name that matches 02_Feeders for that substation.'],
-    ['5. Dates: YYYY-MM-DD (example 2026-05-21). Times: HH:MM (example 08:30).'],
-    ['6. One logical record per row; duplicates are detected via stable keys at import preview.'],
-    [''],
-    ['Daily log note'],
-    [`App stores day-level DLR records with an hourly grid. Each Excel row is one hour slot for a feeder on a date. Hour examples: ${DAILY_LOG_HOUR_EXAMPLES}.`],
-    [''],
-    ['Scope rules (import preview — apply coming later)'],
-    ['Main admin: can plan import for all substations.'],
-    ['Substation admin: import limited to assigned substation scope.'],
-    ['Normal user: cannot create unknown substations via import.'],
-    ['Offline app: may create substations locally (no login/sync).'],
-    [''],
-    ['Warnings'],
-    ['Do NOT rename sheet tabs unless QT33 documentation instructs you.'],
-    ['Do NOT delete or reorder header rows.'],
-    ['Import preview will show create / update / duplicate / error before any apply.'],
-    ['Employees sheet is intentionally omitted from this template.'],
-    [''],
-    ['Sheets → planner modules'],
-    ...Object.entries(EXCEL_SHEET_TO_MODULE_ID).map(([sheet, moduleId]) => [`${sheet}`, moduleId]),
-    [''],
+  const sections = [
+    ['QT33 Excel Import Template', `Version ${QT33_IMPORT_TEMPLATE_VERSION} — operational data import`],
+    ['', ''],
+    ['Template purpose', 'Prepare substation, feeder, and operational records for QT33 import preview and merge.'],
+    [
+      'How to fill',
+      '1) Open the module sheet you need. 2) Keep headers and SAMPLE row unchanged. 3) Enter one record per row below SAMPLE. 4) Save and import through QT33 Masters.',
+    ],
+    [
+      'Required fields',
+      'Columns marked with * are required (आवश्यक). Fill all * columns for each row you want imported.',
+    ],
+    ['Date format', 'YYYY-MM-DD (example: 2026-05-21).'],
+    ['Time format', 'HH:MM (example: 08:30).'],
+    [
+      'Example / sample row',
+      'Row starting with "SAMPLE —" is a नमुना only. Replace it or delete it before import; parser skips SAMPLE rows.',
+    ],
+    [
+      'Where to enter data',
+      'Use the 100 blank rows below the SAMPLE row on each data sheet. Do not type data above the human header row.',
+    ],
+    [
+      'Duplicate prevention',
+      'QT33 builds stable keys from substation, feeder, date, and times. Duplicate rows show as duplicate/error in import preview.',
+    ],
+    [
+      'Import preview',
+      'Import shows create / update / duplicate / error before apply. Excel apply uses Safe Merge (existing Phase 4+ behavior).',
+    ],
+    [
+      'Role / scope — main admin',
+      'Can plan import for all substations.',
+    ],
+    [
+      'Role / scope — substation admin',
+      'Import limited to assigned substation scope.',
+    ],
+    [
+      'Role / scope — normal user',
+      'Cannot create unknown substations through import.',
+    ],
+    [
+      'Offline app',
+      'Offline APK may create substations locally (no login/sync). Same template format applies.',
+    ],
+    [
+      'What not to change',
+      'Do not rename sheet tabs. Do not delete or reorder header rows. Do not edit the hidden SYSTEM FIELD ROW.',
+    ],
+    [
+      'Daily log shape',
+      `App stores day-level DLR with hourly grid. Each Excel row = one hour slot for one feeder on log_date. Hours: ${DAILY_LOG_HOUR_EXAMPLES}.`,
+    ],
+    [
+      'Pick lists (99_Lists)',
+      'Sheet 99_Lists lists allowed values. Community Excel export does not embed dropdowns; type values or copy from 99_Lists.',
+    ],
+    ['Employees', 'Employees sheet is intentionally omitted.'],
+    ['', ''],
+    ['Sheet', 'Planner module'],
+    ...Object.entries(EXCEL_SHEET_TO_MODULE_ID).map(([sheet, moduleId]) => [sheet, moduleId]),
+    ['99_Lists', 'Helper only — ignored by import parser'],
+    ['', ''],
     ['Supported modules', IMPORT_MODULE_IDS.join(', ')],
   ]
 
-  const worksheet = XLSX.utils.aoa_to_sheet(rows)
-  applyColumnWidths(worksheet, [36, 52])
+  const worksheet = XLSX.utils.aoa_to_sheet(sections)
+  applyColumnWidths(worksheet, [28, 72])
+  applyRowHeights(
+    worksheet,
+    sections.map((row, index) => {
+      if (index === 0) {
+        return 30
+      }
+      if (!row[0] && !row[1]) {
+        return 8
+      }
+      return row[1].length > 90 ? 48 : 26
+    }),
+  )
+  applyPageSetup(worksheet)
   XLSX.utils.book_append_sheet(workbook, worksheet, '00_Instructions')
+}
+
+function buildListsSheet(workbook) {
+  const rows = [
+    ['QT33 Import pick lists — system helper sheet'],
+    ['Do not rename this tab. Values are for reference; import parser ignores this sheet.'],
+    ['list_name', 'value'],
+  ]
+
+  for (const [listName, values] of Object.entries(EXCEL_LIST_BUCKETS)) {
+    for (const value of values) {
+      rows.push([listName, value])
+    }
+  }
+
+  const worksheet = XLSX.utils.aoa_to_sheet(rows)
+  applyColumnWidths(worksheet, [24, 20])
+  applyRowHeights(worksheet, [26, 22, 20, ...rows.slice(3).map(() => 18)])
+  applyPageSetup(worksheet)
+  worksheet['!state'] = 'hidden'
+  XLSX.utils.book_append_sheet(workbook, worksheet, EXCEL_HELPER_SHEET_NAME)
 }
 
 export function getDataSheetDefinitions() {
@@ -226,206 +397,175 @@ export function getDataSheetDefinitions() {
       sheetName: '01_Substations',
       moduleId: 'substations',
       title: 'Substations — master list',
-      notes: [
-        'Create substations first. substation_name * is required for new rows.',
-        'substation_code helps matching on other sheets (stable key: code or name).',
-      ],
       columns: [
-        { key: 'substation_code', header: 'substation_code', plannerField: 'substationCode', sample: 'BAM-01' },
-        { key: 'substation_name', header: 'substation_name', required: true, plannerField: 'substationName', sample: 'Bamni SS' },
-        { key: 'voltage_level', header: 'voltage_level', plannerField: 'voltageLevel', sample: '33' },
-        { key: 'address_location', header: 'address/location', sample: 'Taluka Road' },
-        { key: 'status', header: 'status', sample: 'active' },
-        { key: 'notes', header: 'notes', sample: 'EXAMPLE — delete or replace' },
+        { key: 'substation_code', header: 'substation_code', displayHeader: 'Substation code', sample: 'BAM-01', plannerField: 'substationCode' },
+        { key: 'substation_name', header: 'substation_name', displayHeader: 'Substation name', required: true, sample: 'Bamni SS', plannerField: 'substationName' },
+        { key: 'voltage_level', header: 'voltage_level', displayHeader: 'Voltage level (kV)', listBucket: 'voltage_level', sample: '33', plannerField: 'voltageLevel' },
+        { key: 'address_location', header: 'address/location', displayHeader: 'Address / location', sample: 'Taluka Road' },
+        { key: 'status', header: 'status', displayHeader: 'Status', listBucket: 'status', sample: 'active' },
+        { key: 'notes', header: 'notes', displayHeader: 'Notes', sample: 'नमुना — optional notes' },
       ],
     },
     {
       sheetName: '02_Feeders',
       moduleId: 'feeders',
       title: 'Feeders — per substation',
-      notes: [
-        'substation_code_or_name * must match 01_Substations.',
-        'feeder_name * plus voltage/category reduce duplicate feeder ambiguity.',
-      ],
       columns: [
-        { key: 'substation_code_or_name', header: 'substation_code_or_name', required: true, plannerField: 'substationName', sample: 'BAM-01' },
-        { key: 'feeder_code', header: 'feeder_code', sample: 'FDR-11-01' },
-        { key: 'feeder_name', header: 'feeder_name', required: true, plannerField: 'feederName', sample: 'Town Feeder' },
-        { key: 'voltage_level', header: 'voltage_level', plannerField: 'voltageLevel', sample: '11' },
-        { key: 'feeder_type_category', header: 'feeder_type/category', plannerField: 'feederType', sample: 'distribution' },
-        { key: 'status', header: 'status', sample: 'active' },
-        { key: 'notes', header: 'notes', sample: 'EXAMPLE row' },
+        { key: 'substation_code_or_name', header: 'substation_code_or_name', displayHeader: 'Substation code or name', required: true, sample: 'BAM-01', plannerField: 'substationName' },
+        { key: 'feeder_code', header: 'feeder_code', displayHeader: 'Feeder code', sample: 'FDR-11-01' },
+        { key: 'feeder_name', header: 'feeder_name', displayHeader: 'Feeder name', required: true, sample: 'Town Feeder', plannerField: 'feederName' },
+        { key: 'voltage_level', header: 'voltage_level', displayHeader: 'Voltage level (kV)', listBucket: 'voltage_level', sample: '11', plannerField: 'voltageLevel' },
+        { key: 'feeder_type_category', header: 'feeder_type/category', displayHeader: 'Feeder type / category', listBucket: 'feeder_type_category', sample: 'village', plannerField: 'feederType' },
+        { key: 'status', header: 'status', displayHeader: 'Status', listBucket: 'status', sample: 'active' },
+        { key: 'notes', header: 'notes', displayHeader: 'Notes', sample: 'नमुना row' },
       ],
     },
     {
       sheetName: '03_Daily_Log',
       moduleId: 'daily_log',
       title: 'Daily log — hourly feeder readings',
-      notes: [
-        'One row = one hour slot for one feeder on log_date *.',
-        `hour_slot * examples: ${DAILY_LOG_HOUR_EXAMPLES}.`,
-        'Stable key (day): substation + log_date; include hour/feeder to avoid duplicate rows.',
-      ],
       columns: [
-        { key: 'substation_code_or_name', header: 'substation_code_or_name', required: true, plannerField: 'substationName', sample: 'BAM-01' },
-        { key: 'log_date', header: 'log_date', required: true, type: 'date', plannerField: 'operationalDate', sample: '2026-05-21' },
-        { key: 'feeder_code_or_name', header: 'feeder_code_or_name', required: true, plannerField: 'feederName', sample: 'Town Feeder' },
-        { key: 'hour_slot', header: 'hour_slot/time', required: true, type: 'time', plannerField: 'hourSlot', sample: '08:00' },
-        { key: 'kwh_reading', header: 'kwh_reading', type: 'number', sample: '12540.5' },
-        { key: 'amp_r', header: 'amp_r', type: 'number', sample: '120' },
-        { key: 'amp_y', header: 'amp_y', type: 'number', sample: '118' },
-        { key: 'amp_b', header: 'amp_b', type: 'number', sample: '119' },
-        { key: 'voltage', header: 'voltage', type: 'number', plannerField: 'kv', sample: '11.2' },
-        { key: 'power_factor', header: 'power_factor', type: 'number', sample: '0.92' },
-        { key: 'remarks', header: 'remarks', sample: 'EXAMPLE — normal load' },
-        { key: 'record_id_optional', header: 'record_id (optional)', hidden: true, plannerField: 'id', sample: '' },
+        { key: 'substation_code_or_name', header: 'substation_code_or_name', displayHeader: 'Substation code or name', required: true, sample: 'BAM-01', plannerField: 'substationName' },
+        { key: 'log_date', header: 'log_date', displayHeader: 'Log date', required: true, type: 'date', sample: '2026-05-21', plannerField: 'operationalDate' },
+        { key: 'feeder_code_or_name', header: 'feeder_code_or_name', displayHeader: 'Feeder code or name', required: true, sample: 'Town Feeder', plannerField: 'feederName' },
+        { key: 'hour_slot', header: 'hour_slot/time', displayHeader: 'Hour slot (HH:MM)', required: true, type: 'time', sample: '08:00', plannerField: 'hourSlot' },
+        { key: 'kwh_reading', header: 'kwh_reading', displayHeader: 'kWh reading', type: 'number', sample: '12540.5' },
+        { key: 'amp_r', header: 'amp_r', displayHeader: 'Amps R', type: 'number', sample: '120' },
+        { key: 'amp_y', header: 'amp_y', displayHeader: 'Amps Y', type: 'number', sample: '118' },
+        { key: 'amp_b', header: 'amp_b', displayHeader: 'Amps B', type: 'number', sample: '119' },
+        { key: 'voltage', header: 'voltage', displayHeader: 'Voltage (kV)', type: 'number', plannerField: 'kv', sample: '11.2' },
+        { key: 'power_factor', header: 'power_factor', displayHeader: 'Power factor', type: 'number', sample: '0.92' },
+        { key: 'remarks', header: 'remarks', displayHeader: 'Remarks', sample: 'नमुना — normal load' },
+        { key: 'record_id_optional', header: 'record_id (optional)', displayHeader: 'Record ID (optional)', hidden: true, plannerField: 'id', sample: '' },
       ],
     },
     {
       sheetName: '04_Interruptions',
       moduleId: 'interruptions',
       title: 'Interruptions',
-      notes: [
-        'Stable key uses substation, feeder, date, from_time, to_time, and reason/type.',
-        'duration_minutes optional if from/to times are filled.',
-      ],
       columns: [
-        { key: 'substation_code_or_name', header: 'substation_code_or_name', required: true, sample: 'BAM-01' },
-        { key: 'feeder_code_or_name', header: 'feeder_code_or_name', required: true, plannerField: 'feederName', sample: 'Town Feeder' },
-        { key: 'interruption_date', header: 'interruption_date', required: true, type: 'date', plannerField: 'operationalDate', sample: '2026-05-21' },
-        { key: 'from_time', header: 'from_time', required: true, type: 'time', plannerField: 'fromTime', sample: '10:15' },
-        { key: 'to_time', header: 'to_time', required: true, type: 'time', plannerField: 'toTime', sample: '11:00' },
-        { key: 'duration_minutes', header: 'duration_minutes', type: 'number', sample: '45' },
-        { key: 'reason_type', header: 'reason/type', plannerField: 'eventType', sample: 'LS' },
-        { key: 'load_shedding_flag', header: 'load_shedding_flag', sample: 'Y' },
-        { key: 'remarks', header: 'remarks', sample: 'EXAMPLE' },
+        { key: 'substation_code_or_name', header: 'substation_code_or_name', displayHeader: 'Substation code or name', required: true, sample: 'BAM-01' },
+        { key: 'feeder_code_or_name', header: 'feeder_code_or_name', displayHeader: 'Feeder code or name', required: true, sample: 'Town Feeder', plannerField: 'feederName' },
+        { key: 'interruption_date', header: 'interruption_date', displayHeader: 'Interruption date', required: true, type: 'date', sample: '2026-05-21', plannerField: 'operationalDate' },
+        { key: 'from_time', header: 'from_time', displayHeader: 'From time', required: true, type: 'time', sample: '10:15', plannerField: 'fromTime' },
+        { key: 'to_time', header: 'to_time', displayHeader: 'To time', required: true, type: 'time', sample: '11:00', plannerField: 'toTime' },
+        { key: 'duration_minutes', header: 'duration_minutes', displayHeader: 'Duration (minutes)', type: 'number', sample: '45' },
+        { key: 'reason_type', header: 'reason/type', displayHeader: 'Reason / type', sample: 'LS', plannerField: 'eventType' },
+        { key: 'load_shedding_flag', header: 'load_shedding_flag', displayHeader: 'Load shedding (yes/no)', listBucket: 'load_shedding_flag', sample: 'yes' },
+        { key: 'remarks', header: 'remarks', displayHeader: 'Remarks', sample: 'नमुना' },
       ],
     },
     {
       sheetName: '05_Maintenance',
       moduleId: 'maintenance',
       title: 'Maintenance',
-      notes: ['work_type * is used in stable key with substation, asset/feeder, and date.'],
       columns: [
-        { key: 'substation_code_or_name', header: 'substation_code_or_name', required: true, sample: 'BAM-01' },
-        { key: 'feeder_or_asset_name', header: 'feeder_or_asset_name', required: true, plannerField: 'feederName', sample: 'Town Feeder' },
-        { key: 'maintenance_date', header: 'maintenance_date', required: true, type: 'date', plannerField: 'entryDate', sample: '2026-05-20' },
-        { key: 'work_type', header: 'work_type', required: true, plannerField: 'workType', sample: 'preventive' },
-        { key: 'description', header: 'description', sample: 'Oil top-up' },
-        { key: 'done_by', header: 'done_by', sample: 'Team A' },
-        { key: 'status', header: 'status', sample: 'completed' },
-        { key: 'remarks', header: 'remarks', sample: 'EXAMPLE' },
+        { key: 'substation_code_or_name', header: 'substation_code_or_name', displayHeader: 'Substation code or name', required: true, sample: 'BAM-01' },
+        { key: 'feeder_or_asset_name', header: 'feeder_or_asset_name', displayHeader: 'Feeder or asset name', required: true, sample: 'Town Feeder', plannerField: 'feederName' },
+        { key: 'maintenance_date', header: 'maintenance_date', displayHeader: 'Maintenance date', required: true, type: 'date', sample: '2026-05-20', plannerField: 'entryDate' },
+        { key: 'work_type', header: 'work_type', displayHeader: 'Work type', required: true, sample: 'preventive', plannerField: 'workType' },
+        { key: 'description', header: 'description', displayHeader: 'Description', sample: 'Oil top-up' },
+        { key: 'done_by', header: 'done_by', displayHeader: 'Done by', sample: 'Team A' },
+        { key: 'status', header: 'status', displayHeader: 'Status', listBucket: 'work_status', sample: 'completed' },
+        { key: 'remarks', header: 'remarks', displayHeader: 'Remarks', sample: 'नमुना' },
       ],
     },
     {
       sheetName: '06_Faults',
       moduleId: 'faults',
       title: 'Faults',
-      notes: ['fault_type * and fault_date * required; fault_time recommended for uniqueness.'],
       columns: [
-        { key: 'substation_code_or_name', header: 'substation_code_or_name', required: true, sample: 'BAM-01' },
-        { key: 'feeder_or_asset_name', header: 'feeder_or_asset_name', required: true, plannerField: 'feederName', sample: 'Town Feeder' },
-        { key: 'fault_date', header: 'fault_date', required: true, type: 'date', plannerField: 'faultDate', sample: '2026-05-19' },
-        { key: 'fault_time', header: 'fault_time', type: 'time', plannerField: 'faultTime', sample: '14:30' },
-        { key: 'fault_type', header: 'fault_type', required: true, plannerField: 'faultType', sample: 'earth fault' },
-        { key: 'cause', header: 'cause', sample: 'cable damage' },
-        { key: 'action_taken', header: 'action_taken', sample: 'section isolated' },
-        { key: 'status', header: 'status', sample: 'restored' },
-        { key: 'remarks', header: 'remarks', sample: 'EXAMPLE' },
+        { key: 'substation_code_or_name', header: 'substation_code_or_name', displayHeader: 'Substation code or name', required: true, sample: 'BAM-01' },
+        { key: 'feeder_or_asset_name', header: 'feeder_or_asset_name', displayHeader: 'Feeder or asset name', required: true, sample: 'Town Feeder', plannerField: 'feederName' },
+        { key: 'fault_date', header: 'fault_date', displayHeader: 'Fault date', required: true, type: 'date', sample: '2026-05-19', plannerField: 'faultDate' },
+        { key: 'fault_time', header: 'fault_time', displayHeader: 'Fault time', type: 'time', sample: '14:30', plannerField: 'faultTime' },
+        { key: 'fault_type', header: 'fault_type', displayHeader: 'Fault type', required: true, sample: 'earth fault', plannerField: 'faultType' },
+        { key: 'cause', header: 'cause', displayHeader: 'Cause', sample: 'cable damage' },
+        { key: 'action_taken', header: 'action_taken', displayHeader: 'Action taken', sample: 'section isolated' },
+        { key: 'status', header: 'status', displayHeader: 'Status', listBucket: 'work_status', sample: 'completed' },
+        { key: 'remarks', header: 'remarks', displayHeader: 'Remarks', sample: 'नमुना' },
       ],
     },
     {
       sheetName: '07_Battery',
       moduleId: 'battery',
       title: 'Battery log',
-      notes: ['entry_date * per substation; battery_set helps separate multiple sets.'],
       columns: [
-        { key: 'substation_code_or_name', header: 'substation_code_or_name', required: true, sample: 'BAM-01' },
-        { key: 'entry_date', header: 'entry_date', required: true, type: 'date', plannerField: 'entryDate', sample: '2026-05-21' },
-        { key: 'battery_set_section', header: 'battery_set/section', plannerField: 'batterySet', sample: 'Set-1' },
-        { key: 'voltage', header: 'voltage', type: 'number', sample: '52.4' },
-        { key: 'specific_gravity', header: 'specific_gravity', type: 'number', sample: '1.250' },
-        { key: 'charger_status', header: 'charger_status', sample: 'float' },
-        { key: 'remarks', header: 'remarks', sample: 'EXAMPLE' },
+        { key: 'substation_code_or_name', header: 'substation_code_or_name', displayHeader: 'Substation code or name', required: true, sample: 'BAM-01' },
+        { key: 'entry_date', header: 'entry_date', displayHeader: 'Entry date', required: true, type: 'date', sample: '2026-05-21', plannerField: 'entryDate' },
+        { key: 'battery_set_section', header: 'battery_set/section', displayHeader: 'Battery set / section', sample: 'Set-1', plannerField: 'batterySet' },
+        { key: 'voltage', header: 'voltage', displayHeader: 'Voltage', type: 'number', sample: '52.4' },
+        { key: 'specific_gravity', header: 'specific_gravity', displayHeader: 'Specific gravity', type: 'number', sample: '1.250' },
+        { key: 'charger_status', header: 'charger_status', displayHeader: 'Charger status', listBucket: 'charger_status', sample: 'normal' },
+        { key: 'remarks', header: 'remarks', displayHeader: 'Remarks', sample: 'नमुना' },
       ],
     },
     {
       sheetName: '08_Charge_Handover',
       moduleId: 'charge_handover',
       title: 'Charge handover',
-      notes: ['shift/time and handed_by help stable key with date and substation.'],
       columns: [
-        { key: 'substation_code_or_name', header: 'substation_code_or_name', required: true, sample: 'BAM-01' },
-        { key: 'handover_date', header: 'handover_date', required: true, type: 'date', plannerField: 'entryDate', sample: '2026-05-21' },
-        { key: 'shift_time', header: 'shift/time', type: 'time', plannerField: 'shift', sample: '08:00' },
-        { key: 'handed_by', header: 'handed_by', plannerField: 'handoverBy', sample: 'Operator A' },
-        { key: 'taken_by', header: 'taken_by', sample: 'Operator B' },
-        { key: 'details', header: 'details', sample: 'Shift charge accepted' },
-        { key: 'remarks', header: 'remarks', sample: 'EXAMPLE' },
+        { key: 'substation_code_or_name', header: 'substation_code_or_name', displayHeader: 'Substation code or name', required: true, sample: 'BAM-01' },
+        { key: 'handover_date', header: 'handover_date', displayHeader: 'Handover date', required: true, type: 'date', sample: '2026-05-21', plannerField: 'entryDate' },
+        { key: 'shift_time', header: 'shift/time', displayHeader: 'Shift / time', type: 'time', sample: '08:00', plannerField: 'shift' },
+        { key: 'handed_by', header: 'handed_by', displayHeader: 'Handed by', sample: 'Operator A', plannerField: 'handoverBy' },
+        { key: 'taken_by', header: 'taken_by', displayHeader: 'Taken by', sample: 'Operator B' },
+        { key: 'details', header: 'details', displayHeader: 'Details', sample: 'Shift charge accepted' },
+        { key: 'remarks', header: 'remarks', displayHeader: 'Remarks', sample: 'नमुना' },
       ],
     },
     {
       sheetName: '09_Feeder_History',
       moduleId: 'feeder_history_account',
       title: 'Feeder history account',
-      notes: ['event_type * with feeder and entry_date *; maps to feeder_history_account module.'],
       columns: [
-        { key: 'substation_code_or_name', header: 'substation_code_or_name', required: true, sample: 'BAM-01' },
-        { key: 'feeder_code_or_name', header: 'feeder_code_or_name', required: true, plannerField: 'feederName', sample: 'Town Feeder' },
-        { key: 'entry_date', header: 'entry_date', required: true, type: 'date', plannerField: 'entryDate', sample: '2026-05-18' },
-        { key: 'event_type', header: 'event_type', required: true, plannerField: 'eventType', sample: 'meter_change' },
-        { key: 'details', header: 'details', sample: 'Meter replaced' },
-        { key: 'remarks', header: 'remarks', sample: 'EXAMPLE' },
+        { key: 'substation_code_or_name', header: 'substation_code_or_name', displayHeader: 'Substation code or name', required: true, sample: 'BAM-01' },
+        { key: 'feeder_code_or_name', header: 'feeder_code_or_name', displayHeader: 'Feeder code or name', required: true, sample: 'Town Feeder', plannerField: 'feederName' },
+        { key: 'entry_date', header: 'entry_date', displayHeader: 'Entry date', required: true, type: 'date', sample: '2026-05-18', plannerField: 'entryDate' },
+        { key: 'event_type', header: 'event_type', displayHeader: 'Event type', required: true, listBucket: 'event_type', sample: 'replaced', plannerField: 'eventType' },
+        { key: 'details', header: 'details', displayHeader: 'Details', sample: 'Meter replaced' },
+        { key: 'remarks', header: 'remarks', displayHeader: 'Remarks', sample: 'नमुना' },
       ],
     },
     {
       sheetName: '10_Asset_History',
       moduleId: 'asset_history_account',
       title: 'Asset history account',
-      notes: ['asset_name * identifies asset; asset_type optional category.'],
       columns: [
-        { key: 'substation_code_or_name', header: 'substation_code_or_name', required: true, sample: 'BAM-01' },
-        { key: 'asset_name', header: 'asset_name', required: true, plannerField: 'assetName', sample: 'Power Transformer T1' },
-        { key: 'asset_type', header: 'asset_type', sample: 'transformer' },
-        { key: 'entry_date', header: 'entry_date', required: true, type: 'date', plannerField: 'entryDate', sample: '2026-05-17' },
-        { key: 'event_type', header: 'event_type', required: true, plannerField: 'eventType', sample: 'inspection' },
-        { key: 'details', header: 'details', sample: 'Annual inspection done' },
-        { key: 'remarks', header: 'remarks', sample: 'EXAMPLE' },
+        { key: 'substation_code_or_name', header: 'substation_code_or_name', displayHeader: 'Substation code or name', required: true, sample: 'BAM-01' },
+        { key: 'asset_name', header: 'asset_name', displayHeader: 'Asset name', required: true, sample: 'Power Transformer T1', plannerField: 'assetName' },
+        { key: 'asset_type', header: 'asset_type', displayHeader: 'Asset type', sample: 'transformer' },
+        { key: 'entry_date', header: 'entry_date', displayHeader: 'Entry date', required: true, type: 'date', sample: '2026-05-17', plannerField: 'entryDate' },
+        { key: 'event_type', header: 'event_type', displayHeader: 'Event type', required: true, listBucket: 'event_type', sample: 'inspected', plannerField: 'eventType' },
+        { key: 'details', header: 'details', displayHeader: 'Details', sample: 'Annual inspection done' },
+        { key: 'remarks', header: 'remarks', displayHeader: 'Remarks', sample: 'नमुना' },
       ],
     },
     {
       sheetName: '11_Settings_Mappings',
       moduleId: 'settings_mappings',
       title: 'Settings and mappings',
-      notes: [
-        'setting_group * + setting_key * form stable key (substation optional for global settings).',
-        'Leave substation_code_or_name blank for global app settings rows.',
-      ],
       columns: [
-        { key: 'substation_code_or_name', header: 'substation_code_or_name', sample: '' },
-        { key: 'setting_group', header: 'setting_group', required: true, plannerField: 'settingGroup', sample: 'ui' },
-        { key: 'setting_key', header: 'setting_key', required: true, plannerField: 'settingKey', sample: 'theme' },
-        { key: 'setting_value', header: 'setting_value', required: true, sample: 'light' },
-        { key: 'remarks', header: 'remarks', sample: 'EXAMPLE' },
+        { key: 'substation_code_or_name', header: 'substation_code_or_name', displayHeader: 'Substation code or name (blank = global)', sample: '' },
+        { key: 'setting_group', header: 'setting_group', displayHeader: 'Setting group', required: true, sample: 'ui', plannerField: 'settingGroup' },
+        { key: 'setting_key', header: 'setting_key', displayHeader: 'Setting key', required: true, sample: 'theme', plannerField: 'settingKey' },
+        { key: 'setting_value', header: 'setting_value', displayHeader: 'Setting value', required: true, sample: 'light' },
+        { key: 'remarks', header: 'remarks', displayHeader: 'Remarks', sample: 'नमुना' },
       ],
     },
     {
       sheetName: '12_Notices',
       moduleId: 'notices',
       title: 'Notices',
-      notes: [
-        'Use substation_code_or_name_or_global for station-specific or GLOBAL notices.',
-        'title * + notice_date * used in stable key.',
-      ],
       columns: [
-        { key: 'substation_code_or_name_or_global', header: 'substation_code_or_name_or_global', sample: 'GLOBAL' },
-        { key: 'notice_date', header: 'notice_date', required: true, type: 'date', plannerField: 'noticeDate', sample: '2026-05-21' },
-        { key: 'title', header: 'title', required: true, plannerField: 'title', sample: 'Scheduled maintenance' },
-        { key: 'message', header: 'message', required: true, sample: 'Outage planned 10:00–12:00' },
-        { key: 'priority', header: 'priority', sample: 'high' },
-        { key: 'active_from', header: 'active_from', type: 'date', sample: '2026-05-21' },
-        { key: 'active_to', header: 'active_to', type: 'date', sample: '2026-05-22' },
-        { key: 'remarks', header: 'remarks', sample: 'EXAMPLE' },
+        { key: 'substation_code_or_name_or_global', header: 'substation_code_or_name_or_global', displayHeader: 'Substation or GLOBAL', sample: 'GLOBAL' },
+        { key: 'notice_date', header: 'notice_date', displayHeader: 'Notice date', required: true, type: 'date', sample: '2026-05-21', plannerField: 'noticeDate' },
+        { key: 'title', header: 'title', displayHeader: 'Title', required: true, sample: 'Scheduled maintenance', plannerField: 'title' },
+        { key: 'message', header: 'message', displayHeader: 'Message', required: true, sample: 'Outage planned 10:00–12:00' },
+        { key: 'priority', header: 'priority', displayHeader: 'Priority', listBucket: 'priority', sample: 'high' },
+        { key: 'active_from', header: 'active_from', displayHeader: 'Active from', type: 'date', sample: '2026-05-21' },
+        { key: 'active_to', header: 'active_to', displayHeader: 'Active to', type: 'date', sample: '2026-05-22' },
+        { key: 'remarks', header: 'remarks', displayHeader: 'Remarks', sample: 'नमुना' },
       ],
     },
   ]
@@ -441,6 +581,8 @@ export function buildQt33ImportTemplateWorkbook() {
   for (const definition of getDataSheetDefinitions()) {
     appendSheetFromDefinition(workbook, definition.sheetName, definition)
   }
+
+  buildListsSheet(workbook)
 
   workbook.Props = {
     Title: 'QT33 Import Template',

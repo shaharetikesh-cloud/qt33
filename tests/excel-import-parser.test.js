@@ -22,12 +22,29 @@ test('parse template workbook yields modular rows and ignores instructions', () 
   assert.equal(parsed.warnings.length, 0)
 })
 
+test('99_Lists helper sheet is ignored without warning', () => {
+  const workbook = buildQt33ImportTemplateWorkbook()
+  const parsed = parseExcelImportWorkbook(workbook)
+  assert.ok(!parsed.warnings.some((line) => line.includes('99_Lists')))
+  assert.equal(parsed.modules.substations?.length, 0)
+})
+
 test('unknown sheet produces warning without crashing', () => {
   const workbook = buildQt33ImportTemplateWorkbook()
   const extra = XLSX.utils.aoa_to_sheet([['extra']])
   XLSX.utils.book_append_sheet(workbook, extra, '99_Unknown')
   const parsed = parseExcelImportWorkbook(workbook)
   assert.ok(parsed.warnings.some((line) => line.includes('99_Unknown')))
+})
+
+test('user row below sample parses on daily_log sheet', () => {
+  const workbook = buildQt33ImportTemplateWorkbook()
+  const rows = XLSX.utils.sheet_to_json(workbook.Sheets['03_Daily_Log'], { header: 1, defval: '' })
+  rows[6] = ['BAM-02', '2026-06-01', 'Rural Feeder', '09:00', '100', '10', '11', '12', '11.0', '0.9', 'live row']
+  workbook.Sheets['03_Daily_Log'] = XLSX.utils.aoa_to_sheet(rows)
+  const parsed = parseExcelImportWorkbook(workbook)
+  const daily = parsed.modules.daily_log || []
+  assert.ok(daily.some((row) => row.feederName === 'Rural Feeder' && row.operationalDate === '2026-06-01'))
 })
 
 test('example rows are skipped', () => {

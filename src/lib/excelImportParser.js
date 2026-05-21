@@ -4,18 +4,34 @@
 
 import * as XLSX from 'xlsx'
 import {
+  EXCEL_HELPER_SHEET_NAME,
   EXCEL_SHEET_TO_MODULE_ID,
+  EXCEL_SYSTEM_KEY_ROW_LABEL,
   getDataSheetDefinitions,
 } from './excelTemplate.js'
 import { normalizeDateKey, normalizeText, normalizeTimeKey } from './importStableKeys.js'
 
-const EXAMPLE_MARKERS = ['example', 'delete or replace', 'sample row']
+const EXAMPLE_MARKERS = [
+  'example',
+  'delete or replace',
+  'sample row',
+  'sample —',
+  'sample -',
+  'replace/delete',
+  'नमुना',
+]
+
+const IGNORED_SHEETS = new Set(['00_Instructions', EXCEL_HELPER_SHEET_NAME])
 
 function toText(value) {
   return String(value ?? '').trim()
 }
 
 function isExampleRow(cells = []) {
+  const first = toText(cells[0]).toLowerCase()
+  if (first.startsWith('sample')) {
+    return true
+  }
   const blob = cells.map((cell) => toText(cell).toLowerCase()).join(' ')
   return EXAMPLE_MARKERS.some((marker) => blob.includes(marker))
 }
@@ -220,6 +236,20 @@ function mapRowToRecord({ cells, keyByIndex, fieldByKey, columns, sheetRowNumber
 
 function findDataStartIndex(rows, columns) {
   const keySet = new Set(columns.map((column) => column.key))
+  const systemLabel = EXCEL_SYSTEM_KEY_ROW_LABEL.toLowerCase()
+
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index] || []
+    const firstCell = toText(row[0]).toLowerCase()
+    if (firstCell.includes(systemLabel) || firstCell.includes('system field row')) {
+      return {
+        keyRowIndex: index + 1,
+        headerRowIndex: index + 2,
+        dataStartIndex: index + 3,
+      }
+    }
+  }
+
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index] || []
     const matches = row.filter((cell) => keySet.has(normalizeText(cell).replace(/\s+/g, '_').replace(/[*]/g, '')))
@@ -228,18 +258,6 @@ function findDataStartIndex(rows, columns) {
         keyRowIndex: index,
         headerRowIndex: index + 1,
         dataStartIndex: index + 2,
-      }
-    }
-  }
-
-  for (let index = 0; index < rows.length; index += 1) {
-    const row = rows[index] || []
-    const joined = row.join('|').toLowerCase()
-    if (joined.includes('planner module:')) {
-      return {
-        keyRowIndex: index + 1,
-        headerRowIndex: index + 2,
-        dataStartIndex: index + 3,
       }
     }
   }
@@ -303,7 +321,7 @@ export function parseExcelImportWorkbook(input) {
   const parseErrors = []
 
   for (const sheetName of workbook.SheetNames) {
-    if (sheetName === '00_Instructions') {
+    if (IGNORED_SHEETS.has(sheetName)) {
       continue
     }
 
