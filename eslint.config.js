@@ -10,9 +10,7 @@ export default defineConfig([
     'android/**',
     '.codex_refs/**',
     'node_modules/**',
-    'archive/**',
     'projects/**',
-    'qt33/**',
     'release-artifacts/**',
   ]),
   {

@@ -1,5 +1,7 @@
 # Three-Project Audit Report
 
+> **Historical document.** Legacy paths below (`qt33/`, `projects/web-connected/`, `archive/`) were moved outside the repo on 2026-05-21 to `f:\qt33.in\legacy-backup-2026-05-21\`. Canonical source is workspace root `src/` — see `MIGRATION_NOTICE.md`.
+
 ## 1. Current Folder Structure Summary
 
 Primary workspace:

@@ -24,15 +24,13 @@ Run from canonical root only:
    - Battery/Fault/Maintenance/Charge Handover sync
    - History Register asset/event visibility across two devices
 
-## Phase 3 (optional cleanup after sign-off)
+## Phase 3 (completed 2026-05-21)
 
-- Move legacy duplicate tree into `archive/legacy-duplicates/` physically
-- Remove duplicated scripts/docs from legacy mirror
-- Keep one active deployment pipeline
+- Legacy duplicate trees moved outside repo to `f:\qt33.in\legacy-backup-2026-05-21\` (`projects-web-connected`, `qt33`, `archive`)
+- Single active deployment pipeline: workspace root (`src/`, `npm run build`, etc.)
+- See `MIGRATION_NOTICE.md` for canonical vs backup paths
 
 ## Rollback
 
-- Since this phase does not delete trees, rollback is simple:
-  - revert guard script wiring in `package.json`
-  - remove marker/docs files
-  - retain both roots as before
+- Restore trees from `f:\qt33.in\legacy-backup-2026-05-21\` into the workspace if needed
+- Revert git commit that removed legacy paths from the repo

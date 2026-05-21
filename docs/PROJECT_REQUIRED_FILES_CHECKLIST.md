@@ -23,16 +23,13 @@ Not required for runtime deploy:
 - `dist/` (build output only)
 - `node_modules/` (reinstallable)
 
-## B) Web Connected Legacy Mirror (`unified_msedcl_workspace/qt33/`)
+## B) Web Connected Legacy Mirrors (external backup only)
 
-Status:
+Status (2026-05-21):
 
-- keep as fallback/reference only
-- build/deploy scripts are guarded
-
-Required if retained:
-
-- same base as project A, but do not use for production deploy
+- Removed from repo; backed up at `f:\qt33.in\legacy-backup-2026-05-21\` (`projects-web-connected`, `qt33`, `archive`)
+- Do not use for production deploy or active development
+- Canonical checklist: section A (workspace root) only
 
 ## C) Mobile Offline Flutter (`unified_msedcl_workspace/qt33_flutter/`)
 

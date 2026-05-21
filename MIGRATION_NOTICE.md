@@ -1,20 +1,30 @@
 # Migration Notice (Project-Wise Working Roots)
 
-Use only these canonical working roots:
+## Canonical web + connected + offline React/Capacitor app
 
-- `projects/web-connected` -> canonical web app + connected Capacitor APK
-- `projects/mobile-offline-flutter` -> offline Flutter mobile project
-- `projects/excel-vba-offline` -> offline Excel/VBA system
+**Work only from the workspace root** (marker: `.project-root.json` → `web-connected-canonical`):
 
-Do not work from these locations:
+- `f:\qt33.in\unified_msedcl_workspace\unified_msedcl_workspace`
+- Source: `src/`, `public/`, `android/`, `scripts/`, `server/`, `supabase/`
+- Commands: `npm run dev`, `npm run build`, `npm run build:connected`, `npm run build:offline`, `npm run android:*`
 
-- old workspace root for day-to-day feature work
-- `qt33` legacy mirror
-- `archive/legacy-duplicates/*` archive trees
+## Legacy duplicate trees (moved outside repo — do not edit)
+
+These were removed from the repo on 2026-05-21 and backed up here:
+
+- `f:\qt33.in\legacy-backup-2026-05-21\projects-web-connected\` (was `projects/web-connected/`)
+- `f:\qt33.in\legacy-backup-2026-05-21\qt33\`
+- `f:\qt33.in\legacy-backup-2026-05-21\archive\`
+
+Reference only. Never run build/deploy from backup paths.
+
+## Other segregated projects (still under `projects/`)
+
+- `projects/mobile-offline-flutter` → offline Flutter mobile app
+- `projects/excel-vba-offline` → offline Excel/VBA system
 
 Rules:
 
-- Run web dev/build/android commands only from `projects/web-connected`.
+- Run web dev/build/android commands from the **workspace root** above.
 - Run Flutter commands only from `projects/mobile-offline-flutter`.
 - Keep Excel/VBA updates only in `projects/excel-vba-offline`.
-- Archive folders are read-only reference only.

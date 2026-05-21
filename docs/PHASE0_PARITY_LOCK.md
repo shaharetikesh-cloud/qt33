@@ -5,12 +5,12 @@
 - Canonical source path: `f:\qt33.in\unified_msedcl_workspace\unified_msedcl_workspace`
 - Canonical app identity marker: `.project-root.json` with `projectId = web-connected-canonical`
 
-Deprecated mirror paths (do not edit for parity work):
+Deprecated mirror paths (removed from repo 2026-05-21; backup only — do not edit):
 
-- `f:\qt33.in\unified_msedcl_workspace\unified_msedcl_workspace\projects\web-connected`
-- `f:\qt33.in\unified_msedcl_workspace\unified_msedcl_workspace\qt33`
-- `f:\qt33.in\unified_msedcl_workspace\unified_msedcl_workspace\archive\legacy-duplicates\qt33-mirror`
-- `f:\qt33.in\unified_msedcl_workspace\qt33_offline_android`
+- `f:\qt33.in\legacy-backup-2026-05-21\projects-web-connected\` (was `projects/web-connected/`)
+- `f:\qt33.in\legacy-backup-2026-05-21\qt33\`
+- `f:\qt33.in\legacy-backup-2026-05-21\archive\legacy-duplicates\qt33-mirror`
+- `f:\qt33.in\unified_msedcl_workspace\qt33_offline_android` (if present elsewhere)
 
 ## 2) Golden Fixture Setup
 

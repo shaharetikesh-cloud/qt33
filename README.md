@@ -4,16 +4,24 @@
 
 Read `MIGRATION_NOTICE.md` first.
 
-Canonical working paths:
+**Canonical source (web + connected + offline React/Capacitor):**
 
-- `projects/web-connected`
+- Workspace root: `f:\qt33.in\unified_msedcl_workspace\unified_msedcl_workspace`
+- App code: `src/`, `public/`, `android/`, `server/`, `supabase/`, `scripts/`
+- Identity: `.project-root.json` (`projectId: web-connected-canonical`)
+
+**Other projects:**
+
 - `projects/mobile-offline-flutter`
 - `projects/excel-vba-offline`
 
-Do not run active work from:
+**Legacy duplicates** (removed from repo 2026-05-21; backup only):
 
-- `qt33` (legacy mirror)
-- `archive/legacy-duplicates/*` (read-only archive)
+- `f:\qt33.in\legacy-backup-2026-05-21\projects-web-connected\` (was `projects/web-connected/`)
+- `f:\qt33.in\legacy-backup-2026-05-21\qt33\`
+- `f:\qt33.in\legacy-backup-2026-05-21\archive\`
+
+Do not edit or build from backup paths.
 
 This folder is a new standalone project created to combine:
 
