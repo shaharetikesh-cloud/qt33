@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import * as XLSX from 'xlsx'
+import XLSX from 'xlsx-js-style'
+import { writeImportTemplateWorkbookToArray } from '../src/lib/excelReportXlsx.js'
 import {
   EXCEL_DATA_ENTRY_MARKER,
   EXCEL_HELPER_SHEET_NAME,
@@ -18,7 +19,18 @@ import {
   getQt33ImportTemplateFilename,
   listTemplateDataSheetNames,
 } from '../src/lib/excelTemplate.js'
+import { templateCellFillRgb, TEMPLATE_COLORS } from '../src/lib/excelImportTemplateStyling.js'
 import { IMPORT_MODULE_IDS } from '../src/lib/importStableKeys.js'
+
+function normalizeRgb(value) {
+  const raw = String(value || '')
+    .toUpperCase()
+    .replace(/[^0-9A-F]/g, '')
+  if (raw.length === 8) {
+    return raw.slice(2)
+  }
+  return raw
+}
 
 test('template workbook has 13 main sheets plus helper lists tab', () => {
   const workbook = buildQt33ImportTemplateWorkbook()
@@ -62,6 +74,7 @@ test('instructions sheet uses topic/detail columns', () => {
   })
   const text = rows.flat().join(' ')
   assert.match(text, /Start Here/)
+  assert.match(text, /Professional import workbook/)
   assert.match(text, /Quick start/)
   assert.match(text, /Safe Merge/)
   assert.match(text, /Template purpose/)
@@ -69,6 +82,33 @@ test('instructions sheet uses topic/detail columns', () => {
   assert.match(text, /नमुना/)
   assert.match(text, /99_Lists/)
   assert.match(text, /hidden system\/key rows/)
+})
+
+test('data sheet header row has style before write', () => {
+  const workbook = buildQt33ImportTemplateWorkbook()
+  const sheet = workbook.Sheets['01_Substations']
+  const headerCell = sheet.A7
+  assert.ok(headerCell?.s, 'expected header cell style object')
+  assert.equal(normalizeRgb(templateCellFillRgb(headerCell)), normalizeRgb(TEMPLATE_COLORS.headerBg))
+})
+
+test('data sheet includes freeze pane and autofilter metadata', () => {
+  const workbook = buildQt33ImportTemplateWorkbook()
+  const sheet = workbook.Sheets['01_Substations']
+  assert.ok(sheet['!views']?.[0]?.ySplit >= 7)
+  assert.ok(sheet['!autofilter']?.ref)
+})
+
+test('styled template persists header and sample fills after xlsx-js-style write', () => {
+  const workbook = buildQt33ImportTemplateWorkbook()
+  const bytes = writeImportTemplateWorkbookToArray(workbook)
+  const roundtrip = XLSX.read(bytes, { type: 'array', cellStyles: true })
+  const sheet = roundtrip.Sheets['01_Substations']
+  assert.equal(normalizeRgb(templateCellFillRgb(sheet.A7)), normalizeRgb(TEMPLATE_COLORS.headerBg))
+  assert.ok(
+    normalizeRgb(templateCellFillRgb(sheet.A8)).endsWith('F2CC'),
+    'sample row should keep yellow highlight fill',
+  )
 })
 
 test('substations sheet has human headers, system tag, sample, and entry rows', () => {
@@ -110,15 +150,24 @@ function assertNoInvalidBlankMarkers(values, context) {
 
 test('daily log first blank entry row has no NaN or invalid date text', () => {
   const workbook = buildQt33ImportTemplateWorkbook()
-  const rows = XLSX.utils.sheet_to_json(workbook.Sheets['03_Daily_Log'], {
-    header: 1,
-    defval: '',
-    raw: true,
-  })
+  const bytes = writeImportTemplateWorkbookToArray(workbook)
+  const roundtrip = XLSX.read(bytes, { type: 'array', cellStyles: true })
+  const sheet = roundtrip.Sheets['03_Daily_Log']
+  const logDateBlank = sheet.B9
+  assert.ok(!logDateBlank || isBlankStyledCell(logDateBlank), 'log date blank cell should be empty styled cell')
+  const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: true })
   const firstBlank = rows[8] || []
   assertNoInvalidBlankMarkers(firstBlank.map((value) => String(value)), '03_Daily_Log row 9')
   assert.ok(firstBlank.every((value) => value === '' || value === null || value === undefined))
 })
+
+function isBlankStyledCell(cell) {
+  const value = cell?.v
+  return (
+    (value === undefined || value === '' || value === null) &&
+    !String(cell?.w ?? '').includes('NaN')
+  )
+}
 
 test('all data sheets avoid NaN and excel error tokens in cells', () => {
   const workbook = buildQt33ImportTemplateWorkbook()

@@ -1,13 +1,17 @@
 /**
- * QT33 Excel import workbook template (Phase 3 / 3A).
+ * QT33 Excel import workbook template (Phase 3 / 3A / 3B styled).
  * Column keys align with importPlanner / importStableKeys; parsed by excelImportParser.
  *
- * SheetJS community (xlsx): column widths, row hide, merges, freeze, autofilter, page setup.
- * Rich fonts/colors and Excel data-validation dropdowns are NOT written by community xlsx
- * (see 99_Lists for pick-list reference). Required fields use * in the human header row.
+ * Template write uses xlsx-js-style (colors, borders, freeze, autofilter persist).
+ * Excel import parser continues to use community `xlsx` for reads.
  */
 
-import * as XLSX from 'xlsx'
+import XLSX, { writeImportTemplateWorkbookToArray } from './excelReportXlsx.js'
+import {
+  applyImportDataSheetStyles,
+  applyImportInstructionsSheetStyles,
+  applyImportListsSheetStyles,
+} from './excelImportTemplateStyling.js'
 import { IMPORT_MODULE_IDS } from './importStableKeys.js'
 
 /** Matches dailyLog.js DAILY_LOG_HOURS (00:00 … 24:00). */
@@ -118,13 +122,6 @@ function applyColumnWidths(worksheet, widths = []) {
 
 function applyRowHeights(worksheet, rowHeights = []) {
   worksheet['!rows'] = rowHeights.map((height) => (height ? { hpt: height } : {}))
-}
-
-function applyTitleMerge(worksheet, colCount) {
-  if (colCount < 2) {
-    return
-  }
-  worksheet['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: colCount - 1 } }]
 }
 
 function applyPageSetup(worksheet) {
@@ -256,6 +253,10 @@ function buildDataSheetAoA({ title, columns = [], moduleNote = '' }) {
 
   const guideText = moduleNote ? `${DATA_SHEET_GUIDE} ${moduleNote}` : DATA_SHEET_GUIDE
 
+  const titleRowIndex = 0
+  const guideRowIndex = 1
+  const cautionRowIndex = 2
+  const entryMarkerRowIndex = 3
   const systemTagRowIndex = 4
   const keyRowIndex = 5
   const headerRowIndex = 6
@@ -274,6 +275,10 @@ function buildDataSheetAoA({ title, columns = [], moduleNote = '' }) {
       sampleRow,
       ...buildBlankEntryRows(columns, EXCEL_TEMPLATE_DATA_ENTRY_ROWS),
     ],
+    titleRowIndex,
+    guideRowIndex,
+    cautionRowIndex,
+    entryMarkerRowIndex,
     systemTagRowIndex,
     keyRowIndex,
     headerRowIndex,
@@ -287,6 +292,10 @@ function buildDataSheetAoA({ title, columns = [], moduleNote = '' }) {
 function appendSheetFromDefinition(workbook, sheetName, definition) {
   const {
     rows,
+    titleRowIndex,
+    guideRowIndex,
+    cautionRowIndex,
+    entryMarkerRowIndex,
     systemTagRowIndex,
     keyRowIndex,
     headerRowIndex,
@@ -329,7 +338,6 @@ function appendSheetFromDefinition(workbook, sheetName, definition) {
     }
   })
 
-  applyTitleMerge(worksheet, columns.length)
   applyFreezeAndFilter(worksheet, {
     freezeAfterRowIndex: sampleRowIndex,
     headerRowIndex,
@@ -346,12 +354,27 @@ function appendSheetFromDefinition(workbook, sheetName, definition) {
   applyCellFormats(worksheet, formatCells)
   sanitizeDataEntryCells(worksheet, firstDataRowIndex, columns.length)
 
+  applyImportDataSheetStyles(worksheet, {
+    colCount: columns.length,
+    titleRowIndex,
+    guideRowIndex,
+    cautionRowIndex,
+    entryMarkerRowIndex,
+    systemTagRowIndex,
+    keyRowIndex,
+    headerRowIndex,
+    sampleRowIndex,
+    firstDataRowIndex,
+    dataEntryRowCount: EXCEL_TEMPLATE_DATA_ENTRY_ROWS,
+  })
+
   XLSX.utils.book_append_sheet(workbook, worksheet, sheetName)
 }
 
 function buildInstructionsSheet(workbook) {
   const sections = [
     ['QT33 Import Template — Start Here', `Version ${QT33_IMPORT_TEMPLATE_VERSION}`],
+    ['Professional import workbook for QT33 data entry', ''],
     ['', ''],
     [
       'Quick start',
@@ -437,7 +460,10 @@ function buildInstructionsSheet(workbook) {
     worksheet,
     sections.map((row, index) => {
       if (index === 0) {
-        return 30
+        return 32
+      }
+      if (index === 1) {
+        return 24
       }
       if (!row[0] && !row[1]) {
         return 8
@@ -446,6 +472,7 @@ function buildInstructionsSheet(workbook) {
     }),
   )
   applyPageSetup(worksheet)
+  applyImportInstructionsSheetStyles(worksheet, sections)
   XLSX.utils.book_append_sheet(workbook, worksheet, '00_Instructions')
 }
 
@@ -466,6 +493,7 @@ function buildListsSheet(workbook) {
   applyColumnWidths(worksheet, [24, 20])
   applyRowHeights(worksheet, [26, 22, 20, ...rows.slice(3).map(() => 18)])
   applyPageSetup(worksheet)
+  applyImportListsSheetStyles(worksheet, rows.length)
   worksheet['!state'] = 'hidden'
   XLSX.utils.book_append_sheet(workbook, worksheet, EXCEL_HELPER_SHEET_NAME)
 }
@@ -679,7 +707,7 @@ export function buildQt33ImportTemplateWorkbook() {
 
 export function buildQt33ImportTemplateBlob() {
   const workbook = buildQt33ImportTemplateWorkbook()
-  const workbookArray = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' })
+  const workbookArray = writeImportTemplateWorkbookToArray(workbook)
   return new Blob([workbookArray], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   })
