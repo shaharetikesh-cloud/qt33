@@ -14,6 +14,7 @@ import { App as CapacitorApp } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 
 import AdSenseRouteLoader from './components/AdSenseRouteLoader'
+import NativeUpdatePrompt from './components/NativeUpdatePrompt'
 
 import AppShell from './components/AppShell'
 
@@ -503,6 +504,8 @@ export default function App() {
         <NativeBackButtonHandler />
 
         <AdSenseRouteLoader />
+
+        <NativeUpdatePrompt />
 
         <GlobalLoadingLayer />
 

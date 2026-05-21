@@ -40,8 +40,10 @@ android {
         versionCode 10
         versionName "1.0.9"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        def admobTestAppId = "ca-app-pub-3940256099942544~3347511713"
+        def admobOfflineProductionAppId = "ca-app-pub-2550659541295125~4454275589"
         def admobAppIdPlaceholder = project.findProperty('admobApplicationId')
-            ?: "ca-app-pub-3940256099942544~3347511713"
+            ?: (offlineBuild ? admobOfflineProductionAppId : admobTestAppId)
         manifestPlaceholders = [
             appLabel: appLabelOverride,
             appIcon: appIconOverride,
@@ -91,6 +93,7 @@ dependencies {
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
+    implementation 'com.google.android.play:app-update:2.1.0'
 }
 
 apply from: 'capacitor.build.gradle'

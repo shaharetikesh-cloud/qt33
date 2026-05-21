@@ -662,6 +662,31 @@
   margin-top: 0.35rem;
 }
 
+.native-update-prompt {
+  margin: 0.5rem 0.75rem 0;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.5rem;
+  background: var(--surface-elevated, #f4f6f8);
+  border: 1px solid var(--border-subtle, #d8dee6);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.native-update-prompt-text {
+  flex: 1 1 12rem;
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.35;
+}
+
+.native-update-prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
 .offline-home-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));

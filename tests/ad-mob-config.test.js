@@ -18,6 +18,8 @@ test('adMob config: mobile-only helpers and launcher route gate exist', () => {
   assert.match(config, /isAdMobRuntimeEnabled/)
   assert.match(config, /canShowMobileBannerOnRoute/)
   assert.match(config, /ADMOB_TEST_BANNER_UNIT_ID/)
+  assert.match(config, /VITE_ADMOB_ANDROID_APP_ID/)
+  assert.match(config, /VITE_ADMOB_LAUNCHER_BANNER_ID/)
   assert.match(mobileAds, /ensureMobileAdsInitialized/)
   assert.match(mobileAds, /hideMobileLauncherBanner/)
   assert.match(mobileAds, /import\('@capacitor-community\/admob'\)/)

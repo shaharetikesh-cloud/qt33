@@ -35,7 +35,11 @@ export function getAdMobAppIdForProfile() {
     return env('VITE_ADMOB_APP_ID_CONNECTED') || env('VITE_ADMOB_APP_ID')
   }
   if (isOfflineAppProfile) {
-    return env('VITE_ADMOB_APP_ID_OFFLINE') || env('VITE_ADMOB_APP_ID')
+    return (
+      env('VITE_ADMOB_APP_ID_OFFLINE') ||
+      env('VITE_ADMOB_ANDROID_APP_ID') ||
+      env('VITE_ADMOB_APP_ID')
+    )
   }
   return ''
 }
@@ -47,7 +51,11 @@ export function getAdMobBannerUnitIdForProfile() {
     )
   }
   if (isOfflineAppProfile) {
-    return env('VITE_ADMOB_BANNER_UNIT_OFFLINE') || env('VITE_ADMOB_BANNER_UNIT_ID')
+    return (
+      env('VITE_ADMOB_BANNER_UNIT_OFFLINE') ||
+      env('VITE_ADMOB_LAUNCHER_BANNER_ID') ||
+      env('VITE_ADMOB_BANNER_UNIT_ID')
+    )
   }
   return ''
 }

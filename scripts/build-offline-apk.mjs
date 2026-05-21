@@ -81,6 +81,24 @@ function getCommand(base) {
   return process.platform === 'win32' ? `${base}.cmd` : base
 }
 
+function readOfflineEnvValue(key) {
+  const envPath = path.join(rootDir, '.env.offline')
+  if (!fs.existsSync(envPath)) {
+    return ''
+  }
+  const content = fs.readFileSync(envPath, 'utf8')
+  const match = content.match(new RegExp(`^${key}=(.+)$`, 'm'))
+  return match ? String(match[1]).trim() : ''
+}
+
+function getOfflineAdmobApplicationId() {
+  return (
+    readOfflineEnvValue('VITE_ADMOB_ANDROID_APP_ID') ||
+    readOfflineEnvValue('VITE_ADMOB_APP_ID_OFFLINE') ||
+    'ca-app-pub-2550659541295125~4454275589'
+  )
+}
+
 function mapUserRow(db, row) {
   const substation = row.substation_id
     ? db.prepare('select name from substations where id = ?').get(row.substation_id)
@@ -495,6 +513,7 @@ try {
   run('node', ['scripts/assert-dist-profile.mjs', 'offline'], { cwd: rootDir })
   run(getCommand('npm'), ['run', 'android:sync'], { cwd: rootDir })
   patchedFiles = applyJava17CompatibilityPatches()
+  const admobApplicationId = getOfflineAdmobApplicationId()
   run(
     process.platform === 'win32' ? 'gradlew.bat' : './gradlew',
     [
@@ -503,6 +522,7 @@ try {
       '-PofflineBuild=true',
       '-PconnectedBuild=false',
       '-PappIdOverride=in.qt33.dlr',
+      `-PadmobApplicationId=${admobApplicationId}`,
     ],
     { cwd: androidDir },
   )
@@ -510,7 +530,12 @@ try {
   copyArtifact(gradleAabPath, releaseAabPath)
   run(
     process.platform === 'win32' ? 'gradlew.bat' : './gradlew',
-    ['assembleDebug', '-PofflineBuild=true', '-PconnectedBuild=false'],
+    [
+      'assembleDebug',
+      '-PofflineBuild=true',
+      '-PconnectedBuild=false',
+      `-PadmobApplicationId=${admobApplicationId}`,
+    ],
     { cwd: androidDir },
   )
   copyOfflineApk()
