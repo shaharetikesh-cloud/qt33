@@ -44,7 +44,7 @@ async function writeErpRowToIdb(row) {
   if (!scope) {
     return false
   }
-  await idbPutRecord(scope, {
+  return idbPutRecord(scope, {
     id: row.id,
     payload: row.payload || {},
     sync_status: 'synced',
@@ -56,7 +56,6 @@ async function writeErpRowToIdb(row) {
     version: Number(row.version || 1),
     deleted: Boolean(row.deleted),
   })
-  return true
 }
 
 export async function fetchSubstationByProfile(profile) {
