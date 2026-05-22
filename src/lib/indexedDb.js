@@ -1,4 +1,5 @@
 import { Preferences } from '@capacitor/preferences'
+import { shouldPreservePendingLocalRecord } from './pendingRecordMerge'
 
 const DB_NAME = 'umsw-offline-db'
 const DB_VERSION = 2
@@ -163,6 +164,10 @@ export async function idbPutRecord(scope, record) {
     version: Number(record.version || 1),
     deleted: Boolean(record.deleted),
   }
+  const existing = await idbGetRecord(scope, record.id)
+  if (shouldPreservePendingLocalRecord(existing, item)) {
+    return false
+  }
 
   const db = await openDb()
   if (!db) {
@@ -173,11 +178,24 @@ export async function idbPutRecord(scope, record) {
       ...snapshot,
       records: next,
     })
-    return
+    return true
   }
   await runTransaction([RECORD_STORE], 'readwrite', (tx) => {
     tx.objectStore(RECORD_STORE).put(item)
   })
+  return true
+}
+
+export async function idbGetRecord(scope, id) {
+  const key = toRecordKey(scope, id)
+  const db = await openDb()
+  if (!db) {
+    const snapshot = await readPreferencesSnapshot()
+    return snapshot.records.find((row) => row.key === key) || null
+  }
+  const tx = db.transaction([RECORD_STORE], 'readonly')
+  const request = tx.objectStore(RECORD_STORE).get(key)
+  return (await requestToPromise(request)) || null
 }
 
 export async function idbDeleteRecord(scope, id) {

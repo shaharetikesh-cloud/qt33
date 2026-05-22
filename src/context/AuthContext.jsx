@@ -109,6 +109,7 @@ export function AuthProvider({ children }) {
   const profileRef = useRef(null)
   const profileValidationReadyRef = useRef(false)
   const bootstrapInFlightRef = useRef(null)
+  const tokenRevalidationInFlightRef = useRef(null)
 
   useEffect(() => {
     profileRef.current = profile
@@ -298,6 +299,30 @@ export function AuthProvider({ children }) {
     [resolveAuthenticatedProfile, resetBootstrapState],
   )
 
+  const revalidateLocalSessionForTokenRefresh = useCallback(async () => {
+    if (tokenRevalidationInFlightRef.current) {
+      return tokenRevalidationInFlightRef.current
+    }
+
+    const run = async () => {
+      const payload = await fetchLocalSession()
+      if (!payload?.profile) {
+        throw new Error(LOGIN_MESSAGES.SUBSTATION_REMOVED)
+      }
+
+      await validateProfileWithWorkspaceReferences(payload.profile, {
+        runBootstrap: false,
+      })
+      setSession(payload?.session ?? null)
+      return finalizeValidatedProfile(payload.profile, { startSync: false })
+    }
+
+    tokenRevalidationInFlightRef.current = run().finally(() => {
+      tokenRevalidationInFlightRef.current = null
+    })
+    return tokenRevalidationInFlightRef.current
+  }, [finalizeValidatedProfile])
+
   const bootstrapLocalSession = useCallback(async () => {
     const payload = await fetchLocalSession()
     if (!firebaseAuth?.currentUser) {
@@ -419,10 +444,31 @@ export function AuthProvider({ children }) {
             if (!currentProfile || !profileValidationReadyRef.current) {
               return
             }
-            bindSyncAuthContext({ profile: currentProfile })
-            handleSyncAuthEvent('TOKEN_REFRESHED', {
-              profile: currentProfile,
-            })
+            void revalidateLocalSessionForTokenRefresh()
+              .then((validatedProfile) => {
+                if (!alive || !validatedProfile) {
+                  return
+                }
+                bindSyncAuthContext({ profile: validatedProfile })
+                handleSyncAuthEvent('TOKEN_REFRESHED', {
+                  profile: validatedProfile,
+                })
+              })
+              .catch(async (accessError) => {
+                if (!alive) {
+                  return
+                }
+                try {
+                  await localSignOut()
+                } catch {
+                  // Ignore sign-out errors while revoking a stale live session.
+                }
+                applyAuthPayload({ session: null, profile: null })
+                resetBootstrapState()
+                stopSyncEngine()
+                handleSyncAuthEvent('SIGNED_OUT')
+                setProfileError(accessError?.message || LOGIN_MESSAGES.DISABLED)
+              })
           })
         : () => {}
 
@@ -480,7 +526,13 @@ export function AuthProvider({ children }) {
       alive = false
       subscription.unsubscribe()
     }
-  }, [bootstrapLocalSession, syncSupabaseSessionState])
+  }, [
+    applyAuthPayload,
+    bootstrapLocalSession,
+    revalidateLocalSessionForTokenRefresh,
+    resetBootstrapState,
+    syncSupabaseSessionState,
+  ])
 
   useEffect(() => {
     if (!isOfflineLocalSingleUserProfile) {
