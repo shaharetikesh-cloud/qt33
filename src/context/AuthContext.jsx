@@ -142,7 +142,7 @@ export function AuthProvider({ children }) {
     setProfileLoading(false)
     setWorkspaceBootstrapLoading(false)
     setWorkspaceReady(false)
-    setProfileValidationReady(false)
+    setProfileValidationReady(true)
   }, [])
 
   const finalizeValidatedProfile = useCallback((nextProfile, options = {}) => {
@@ -858,13 +858,30 @@ export function AuthProvider({ children }) {
   const isReadOnlyUser = isReadOnlyRole(role)
 
   const authLoading = loading
+  const hasAuthenticatedSession = Boolean(session?.user)
   const authBootstrapLoading =
-    authLoading || profileLoading || workspaceBootstrapLoading || !profileValidationReady
+    authLoading ||
+    (hasAuthenticatedSession &&
+      (profileLoading || workspaceBootstrapLoading || !profileValidationReady))
+
+  useEffect(() => {
+    if (!authBootstrapLoading) {
+      return undefined
+    }
+
+    const timer = window.setTimeout(() => {
+      setProfileLoading(false)
+      setWorkspaceBootstrapLoading(false)
+      setProfileValidationReady(true)
+    }, 9000)
+
+    return () => window.clearTimeout(timer)
+  }, [authBootstrapLoading])
 
   const value = {
     session,
     profile,
-    loading: authBootstrapLoading,
+    loading: authLoading,
     authLoading,
     profileLoading,
     workspaceBootstrapLoading,

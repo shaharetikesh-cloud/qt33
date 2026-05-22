@@ -86,7 +86,7 @@ function registerWebServiceWorker() {
   }
 
   const register = () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {})
+    navigator.serviceWorker.register('/sw.js').catch(() => {})
   }
 
   if (document.readyState === 'complete') {

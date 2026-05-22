@@ -1,6 +1,6 @@
-const APP_CACHE = 'unified-msedcl-shell-v4'
-const RUNTIME_CACHE = 'unified-msedcl-runtime-v4'
-const SHELL_FILES = ['./', './index.html', './manifest.webmanifest', './favicon.svg']
+const APP_CACHE = 'qt33-shell-v5'
+const RUNTIME_CACHE = 'qt33-runtime-v5'
+const SHELL_FILES = ['/', '/index.html', '/manifest.webmanifest', '/favicon.svg']
 
 self.addEventListener('install', (event) => {
   self.skipWaiting()
@@ -48,7 +48,7 @@ self.addEventListener('fetch', (event) => {
           if (cachedPage) {
             return cachedPage
           }
-          return (await caches.match('./index.html')) || (await caches.match('./'))
+          return (await caches.match('/index.html')) || (await caches.match('/'))
         }),
     )
     return

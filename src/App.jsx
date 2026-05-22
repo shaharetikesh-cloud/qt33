@@ -54,11 +54,11 @@ function AdminOnlyPage({ children }) {
 
 function UserManagerPage({ children }) {
 
-  const { canManageUsers, loading, workspaceReady, profileValidationReady } = useAuth()
+  const { canManageUsers, authBootstrapLoading, workspaceReady, profileValidationReady } = useAuth()
 
 
 
-  if (loading || !workspaceReady || !profileValidationReady) {
+  if (authBootstrapLoading || !workspaceReady || !profileValidationReady) {
 
     return <LoadingScreen />
 
@@ -234,6 +234,46 @@ function LoadingScreen() {
 
 
 
+function WorkspaceBootstrapErrorPanel({ message, onRetry, onSignOut, busy }) {
+
+  return (
+
+    <div className="loading-screen" role="alert">
+
+      <div className="loading-card app-crash-card">
+
+        <p className="eyebrow">Workspace setup</p>
+
+        <h1>Dashboard load hou shakla nahi</h1>
+
+        <p>{message || 'Network error ke mule workspace ready nahi. Punha try kara.'}</p>
+
+        <div className="form-actions" style={{ marginTop: '1rem' }}>
+
+          <button type="button" className="primary-button" disabled={busy} onClick={onRetry}>
+
+            Retry
+
+          </button>
+
+          <button type="button" className="ghost-button" disabled={busy} onClick={onSignOut}>
+
+            Sign out
+
+          </button>
+
+        </div>
+
+      </div>
+
+    </div>
+
+  )
+
+}
+
+
+
 function NativeBackButtonHandler() {
 
   const location = useLocation()
@@ -301,11 +341,11 @@ function NativeBackButtonHandler() {
 
 function PublicRoute() {
 
-  const { session, loading, recoveryMode } = useAuth()
+  const { session, authLoading, recoveryMode } = useAuth()
 
 
 
-  if (loading) {
+  if (authLoading) {
 
     return <LoadingScreen />
 
@@ -337,13 +377,56 @@ function PublicRoute() {
 
 function ProtectedRoute() {
 
-  const { session, loading, recoveryMode, profile, profileValidationReady, profileError } = useAuth()
+  const {
+    session,
+    authLoading,
+    authBootstrapLoading,
+    authBusy,
+    recoveryMode,
+    profile,
+    profileValidationReady,
+    profileError,
+    refreshProfile,
+    signOut,
+  } = useAuth()
 
   const location = useLocation()
 
+  const [bootstrapTimedOut, setBootstrapTimedOut] = useState(false)
 
 
-  if (loading) {
+
+  useEffect(() => {
+
+    if (!authBootstrapLoading) {
+
+      return undefined
+
+    }
+
+
+
+    const timer = window.setTimeout(() => {
+
+      setBootstrapTimedOut(true)
+
+    }, 9000)
+
+
+
+    return () => {
+
+      window.clearTimeout(timer)
+
+      setBootstrapTimedOut(false)
+
+    }
+
+  }, [authBootstrapLoading])
+
+
+
+  if (authLoading) {
 
     return <LoadingScreen />
 
@@ -354,6 +437,46 @@ function ProtectedRoute() {
   if (!session || recoveryMode) {
 
     return <Navigate to="/login" replace />
+
+  }
+
+
+
+  if (authBootstrapLoading && !bootstrapTimedOut) {
+
+    return <LoadingScreen />
+
+  }
+
+
+
+  if (bootstrapTimedOut && authBootstrapLoading) {
+
+    return (
+
+      <WorkspaceBootstrapErrorPanel
+
+        message={profileError}
+
+        busy={authBusy}
+
+        onRetry={() => {
+
+          setBootstrapTimedOut(false)
+
+          void refreshProfile().catch(() => {})
+
+        }}
+
+        onSignOut={() => {
+
+          void signOut().catch(() => {})
+
+        }}
+
+      />
+
+    )
 
   }
 
