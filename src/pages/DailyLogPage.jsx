@@ -32,6 +32,10 @@ import {
   setDailyLogKpiVisible,
 } from '../lib/uiPreferences'
 import {
+  resolveDlrOperationalDate,
+  resolveDlrSubstationId,
+} from '../lib/dlrRecordNormalize'
+import {
   deleteDlrRecord,
   getSettingsBundle,
   listDlrRecords,
@@ -263,8 +267,8 @@ export default function DailyLogPage() {
           ? null
           : context.records.find(
               (record) =>
-                record.substationId === nextSubstationId &&
-                record.operationalDate === nextOperationalDate,
+                resolveDlrSubstationId(record) === nextSubstationId &&
+                resolveDlrOperationalDate(record) === nextOperationalDate,
             ) || null
 
     const nextForm = createDailyLogFormState({
@@ -325,8 +329,8 @@ export default function DailyLogPage() {
       const initialDate = formatIsoDate(new Date())
       const existingRecord = context.records.find(
         (record) =>
-          record.substationId === initialSubstationId &&
-          record.operationalDate === initialDate,
+          resolveDlrSubstationId(record) === initialSubstationId &&
+          resolveDlrOperationalDate(record) === initialDate,
       )
       const nextForm = createDailyLogFormState({
         substationId: initialSubstationId,

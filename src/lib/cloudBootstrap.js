@@ -5,6 +5,7 @@ import { isLocalSqlMode } from './runtimeConfig'
 import { supabase } from './supabase'
 import { normalizeAccessRole, resolveProfileIds } from './substationAccess'
 import { isUuidLike } from './substationIds'
+import { toErpIdbRecord } from './dlrRecordNormalize'
 import { getNowIso } from './storageAdapter'
 
 const BOOTSTRAP_CURSOR_FALLBACK = '1970-01-01T00:00:00.000Z'
@@ -40,22 +41,11 @@ async function ensureAuthToken() {
 }
 
 async function writeErpRowToIdb(row) {
-  const scope = String(row.scope || '').trim()
-  if (!scope) {
+  const idbRecord = toErpIdbRecord(row)
+  if (!idbRecord) {
     return false
   }
-  await idbPutRecord(scope, {
-    id: row.id,
-    payload: row.payload || {},
-    sync_status: 'synced',
-    updated_at: row.updated_at,
-    client_updated_at: row.client_updated_at || row.updated_at,
-    server_received_at: row.updated_at,
-    updated_by: row.updated_by || '',
-    device_id: row.device_id || '',
-    version: Number(row.version || 1),
-    deleted: Boolean(row.deleted),
-  })
+  await idbPutRecord(String(row.scope || '').trim(), idbRecord)
   return true
 }
 

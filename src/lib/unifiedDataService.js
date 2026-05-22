@@ -63,6 +63,13 @@ import {
 import { bootstrapCloudWorkspaceForProfile } from './cloudBootstrap'
 import { repairPendingImportOwnership, resolveSubstationNameForProfile } from './importOwnershipRepair'
 import {
+  logDailyLogListDebug,
+  normalizeDlrRecordForList,
+  resolveDlrModuleName,
+  resolveDlrOperationalDate,
+  resolveDlrSubstationId,
+} from './dlrRecordNormalize'
+import {
   cascadeDeleteFeederData,
   cascadeDeleteSubstationData,
   enrichDlrRecordDisplayNames,
@@ -919,6 +926,7 @@ export function listDlrRecords(filters = {}) {
   const allowedSubstationIds = filters.profile
     ? getAllowedSubstationIds(filters.profile)
     : null
+  const fallbackSubstationIds = Array.isArray(allowedSubstationIds) ? allowedSubstationIds : []
   if (filters.profile) {
     console.info('[access:listDlrRecords]', {
       role: normalizeUserRole(filters.profile?.role),
@@ -935,23 +943,57 @@ export function listDlrRecords(filters = {}) {
 
   const masters = readMasters()
   const substations = readReferenceCache().substations || []
+  const rawRecords = readDlrRecords()
+  const normalizedRecords = rawRecords.map((item) =>
+    normalizeDlrRecordForList(item, { substations, fallbackSubstationIds }),
+  )
 
-  return readDlrRecords()
-    .filter((item) => !filters.moduleName || item.moduleName === filters.moduleName)
-    .filter((item) => !filters.substationId || item.substationId === filters.substationId)
-    .filter((item) => !filters.ownerUserId || item.ownerUserId === filters.ownerUserId)
-    .filter((item) => !filters.operationalDate || item.operationalDate === filters.operationalDate)
-    .filter((item) => !filters.monthKey || String(item.operationalDate || '').startsWith(filters.monthKey))
+  const listed = normalizedRecords
+    .filter(
+      (item) =>
+        !filters.moduleName || resolveDlrModuleName(item) === normalizeModuleToken(filters.moduleName),
+    )
     .filter((item) => {
-      if (!allowedSubstationIds) return true
-      const substationId = String(item.substationId || '').trim()
+      if (!filters.substationId) {
+        return true
+      }
+      const recordSubstationId = resolveDlrSubstationId(item, {
+        substations,
+        fallbackSubstationIds,
+      })
+      return recordSubstationId === String(filters.substationId || '').trim()
+    })
+    .filter((item) => !filters.ownerUserId || item.ownerUserId === filters.ownerUserId)
+    .filter((item) => {
+      if (!filters.operationalDate) {
+        return true
+      }
+      return resolveDlrOperationalDate(item) === String(filters.operationalDate || '').trim()
+    })
+    .filter((item) => {
+      if (!filters.monthKey) {
+        return true
+      }
+      return String(resolveDlrOperationalDate(item) || '').startsWith(String(filters.monthKey))
+    })
+    .filter((item) => {
+      if (!allowedSubstationIds) {
+        return true
+      }
+      const substationId = resolveDlrSubstationId(item, {
+        substations,
+        fallbackSubstationIds,
+      })
       if (!substationId) {
-        console.warn('[access:block:listDlrRecords:missing-substationId]', {
-          role: normalizeUserRole(filters.profile?.role),
-          profileId: filters.profile?.id || filters.profile?.auth_user_id,
-          recordId: item.id,
-          moduleName: item.moduleName,
-        })
+        if (import.meta.env?.DEV) {
+          console.warn('[access:block:listDlrRecords:missing-substationId]', {
+            role: normalizeUserRole(filters.profile?.role),
+            profileId: filters.profile?.id || filters.profile?.auth_user_id,
+            recordId: item.id,
+            moduleName: resolveDlrModuleName(item),
+            operationalDate: resolveDlrOperationalDate(item),
+          })
+        }
         return false
       }
       return allowedSubstationIds.includes(substationId)
@@ -962,13 +1004,43 @@ export function listDlrRecords(filters = {}) {
         feeders: masters.feeders || [],
       }),
     )
+
+  if (filters.moduleName === 'daily_log') {
+    logDailyLogListDebug({
+      selectedMonth: filters.monthKey || '',
+      rawRecords,
+      listedRecords: listed,
+      profile: filters.profile,
+      allowedSubstationIds,
+      substations,
+    })
+  }
+
+  return listed
+}
+
+function normalizeModuleToken(value = '') {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/-/g, '_')
 }
 
 export async function loadDlrRecords(filters = {}) {
   if (isLocalSqlMode) {
+    const substations = readReferenceCache().substations || []
+    const allowedSubstationIds = filters.profile
+      ? getAllowedSubstationIds(filters.profile)
+      : null
+    const fallbackSubstationIds = Array.isArray(allowedSubstationIds) ? allowedSubstationIds : []
+    const normalizeOptions = { substations, fallbackSubstationIds }
+
     try {
       const records = await localListDlrRecords(filters)
-      writeDlrRecords(mergeCollectionRecords(readDlrRecords(), records))
+      const normalizedRecords = records.map((item) =>
+        normalizeDlrRecordForList(item, normalizeOptions),
+      )
+      writeDlrRecords(mergeCollectionRecords(readDlrRecords(), normalizedRecords))
       return listDlrRecords(filters)
     } catch {
       return listDlrRecords(filters)

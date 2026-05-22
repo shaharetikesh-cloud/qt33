@@ -1,0 +1,254 @@
+import { normalizeDateKey } from './importStableKeys'
+
+function toId(value) {
+  return String(value || '').trim()
+}
+
+function normalizeModuleToken(value = '') {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/-/g, '_')
+}
+
+export function resolveDlrModuleName(record = {}) {
+  const payload = record?.payload || {}
+  const explicit = toId(
+    record?.moduleName ||
+      record?.module_name ||
+      payload?.moduleName ||
+      payload?.module_name ||
+      payload?.module ||
+      '',
+  )
+
+  if (explicit) {
+    const token = normalizeModuleToken(explicit)
+    if (token === 'daily_log' || token === 'dailylog') {
+      return 'daily_log'
+    }
+    return explicit
+  }
+
+  if (Array.isArray(payload?.rows) || Array.isArray(payload?.manualRows)) {
+    return 'daily_log'
+  }
+  if (payload?.faultType || payload?.fault_time || payload?.faultTime) {
+    return 'fault'
+  }
+  if (payload?.maintenanceType || payload?.workType) {
+    return 'maintenance'
+  }
+  if (payload?.batterySetId || payload?.battery_set_section) {
+    return 'battery'
+  }
+  if (payload?.handoverBy || payload?.handover_by) {
+    return 'charge_handover'
+  }
+
+  return ''
+}
+
+export function resolveDlrOperationalDate(record = {}) {
+  const payload = record?.payload || {}
+  const raw =
+    record?.operationalDate ||
+    record?.operational_date ||
+    record?.logDate ||
+    record?.log_date ||
+    payload?.operationalDate ||
+    payload?.operational_date ||
+    payload?.logDate ||
+    payload?.log_date ||
+    payload?.date ||
+    ''
+
+  return normalizeDateKey(raw) || toId(raw)
+}
+
+export function resolveDlrSubstationId(record = {}, { substations = [], fallbackSubstationIds = [] } = {}) {
+  const payload = record?.payload || {}
+  const direct = toId(
+    record?.substationId ||
+      record?.substation_id ||
+      payload?.substationId ||
+      payload?.substation_id ||
+      payload?.substation ||
+      '',
+  )
+
+  if (direct) {
+    return direct
+  }
+
+  const name = String(
+    record?.substationName ||
+      record?.substation_snapshot?.name ||
+      payload?.substationName ||
+      payload?.substation_name ||
+      payload?.substation ||
+      '',
+  )
+    .trim()
+    .toLowerCase()
+
+  if (name) {
+    const match = (substations || []).find((item) => {
+      const candidates = [item?.name, item?.code, item?.substation_name]
+        .map((value) => String(value || '').trim().toLowerCase())
+        .filter(Boolean)
+      return candidates.includes(name)
+    })
+    if (match?.id) {
+      return toId(match.id)
+    }
+  }
+
+  if (fallbackSubstationIds.length === 1) {
+    return toId(fallbackSubstationIds[0])
+  }
+
+  return ''
+}
+
+export function enrichPayloadForIdbFromErpRow(row = {}) {
+  const payload = { ...(row.payload || {}) }
+  const substationId = toId(
+    row.substation_id || payload.substation_id || payload.substationId,
+  )
+  if (substationId) {
+    payload.substation_id = substationId
+    payload.substationId = substationId
+  }
+
+  const operationalDate = resolveDlrOperationalDate({ ...row, payload })
+  if (operationalDate) {
+    payload.operationalDate = operationalDate
+    payload.operational_date = operationalDate
+  }
+
+  const moduleName = resolveDlrModuleName({ ...row, payload })
+  if (moduleName) {
+    payload.moduleName = moduleName
+    payload.module_name = moduleName
+  }
+
+  return payload
+}
+
+export function toErpIdbRecord(row = {}) {
+  const scope = String(row.scope || '').trim()
+  if (!scope) {
+    return null
+  }
+
+  return {
+    id: row.id,
+    payload: enrichPayloadForIdbFromErpRow(row),
+    sync_status: 'synced',
+    updated_at: row.updated_at,
+    client_updated_at: row.client_updated_at || row.updated_at,
+    server_received_at: row.updated_at,
+    updated_by: row.updated_by || '',
+    device_id: row.device_id || '',
+    version: Number(row.version || 1),
+    deleted: Boolean(row.deleted),
+  }
+}
+
+export function normalizeDlrRecordForList(
+  record = {},
+  { substations = [], fallbackSubstationIds = [] } = {},
+) {
+  if (!record?.id) {
+    return record
+  }
+
+  const payload = record.payload || {}
+  const operationalDate = resolveDlrOperationalDate(record)
+  const moduleName = resolveDlrModuleName(record)
+  const substationId = resolveDlrSubstationId(record, {
+    substations,
+    fallbackSubstationIds,
+  })
+
+  return {
+    ...record,
+    payload: {
+      ...payload,
+      ...(operationalDate
+        ? { operationalDate, operational_date: operationalDate, log_date: operationalDate }
+        : {}),
+      ...(moduleName ? { moduleName, module_name: moduleName } : {}),
+      ...(substationId ? { substationId, substation_id: substationId } : {}),
+    },
+    moduleName: moduleName || record.moduleName || '',
+    operationalDate: operationalDate || record.operationalDate || '',
+    substationId: substationId || record.substationId || '',
+    substation_id: substationId || record.substation_id || '',
+  }
+}
+
+export function logDailyLogListDebug({
+  selectedMonth = '',
+  rawRecords = [],
+  listedRecords = [],
+  profile = null,
+  allowedSubstationIds = null,
+  substations = [],
+} = {}) {
+  if (!import.meta.env?.DEV) {
+    return
+  }
+
+  const fallbackSubstationIds = Array.isArray(allowedSubstationIds) ? allowedSubstationIds : []
+  const normalized = (rawRecords || []).map((record) =>
+    normalizeDlrRecordForList(record, { substations, fallbackSubstationIds }),
+  )
+  const dailyLogCandidates = normalized.filter(
+    (record) => resolveDlrModuleName(record) === 'daily_log',
+  )
+  const afterScope = dailyLogCandidates.filter((record) => {
+    if (!allowedSubstationIds) {
+      return true
+    }
+    const substationId = resolveDlrSubstationId(record, { substations, fallbackSubstationIds })
+    return substationId ? allowedSubstationIds.includes(substationId) : false
+  })
+  const afterDate = selectedMonth
+    ? afterScope.filter((record) => String(record.operationalDate || '').startsWith(selectedMonth))
+    : afterScope
+
+  const availableDates = [
+    ...new Set(afterScope.map((record) => record.operationalDate).filter(Boolean)),
+  ].sort()
+
+  const excludedSample = normalized
+    .filter((record) => resolveDlrModuleName(record) === 'daily_log')
+    .filter((record) => !afterScope.some((item) => item.id === record.id))
+    .slice(0, 5)
+    .map((record) => ({
+      id: record.id,
+      operationalDate: record.operationalDate,
+      substationId: record.substationId,
+      moduleName: resolveDlrModuleName(record),
+      reason:
+        allowedSubstationIds && !resolveDlrSubstationId(record, { substations, fallbackSubstationIds })
+          ? 'missing-or-denied-substation'
+          : resolveDlrModuleName(record) !== 'daily_log'
+            ? 'not-daily-log-module'
+            : 'unknown',
+    }))
+
+  console.info('[daily-log:list-debug]', {
+    selectedMonth,
+    totalLocal: rawRecords.length,
+    dailyLogCandidates: dailyLogCandidates.length,
+    afterScope: afterScope.length,
+    afterDate: afterDate.length,
+    listedRecords: listedRecords.length,
+    availableDates,
+    excludedSample,
+    profileId: profile?.id || profile?.auth_user_id || '',
+  })
+}

@@ -27,6 +27,7 @@ import {
   repairPendingImportOwnership,
   resolveSubstationNameForProfile,
 } from './importOwnershipRepair'
+import { toErpIdbRecord } from './dlrRecordNormalize'
 import { normalizeAccessRole } from './substationAccess'
 
 const listeners = new Set()
@@ -1484,7 +1485,9 @@ async function pullServerUpdatesIncremental() {
     while (keepFetching) {
       const { data, error } = await supabase
         .from('erp_records')
-        .select('id, scope, payload, deleted, updated_at, client_updated_at, updated_by, device_id, version')
+        .select(
+          'id, scope, payload, substation_id, deleted, updated_at, client_updated_at, updated_by, device_id, version',
+        )
         .eq('scope', scope)
         .gt('updated_at', cursor)
         .order('updated_at', { ascending: true })
@@ -1502,18 +1505,11 @@ async function pullServerUpdatesIncremental() {
       }
 
       for (const row of data) {
-        await idbPutRecord(scope, {
-          id: row.id,
-          payload: row.payload || {},
-          sync_status: 'synced',
-          updated_at: row.updated_at,
-          client_updated_at: row.client_updated_at || row.updated_at,
-          server_received_at: row.updated_at,
-          updated_by: row.updated_by || '',
-          device_id: row.device_id || '',
-          version: row.version || 1,
-          deleted: Boolean(row.deleted),
-        })
+        const idbRecord = toErpIdbRecord(row)
+        if (!idbRecord) {
+          continue
+        }
+        await idbPutRecord(scope, idbRecord)
         pulledRows += 1
       }
 
@@ -1581,7 +1577,9 @@ export async function syncScope(scope) {
   while (keepFetching) {
     const { data, error } = await supabase
       .from('erp_records')
-      .select('id, scope, payload, deleted, updated_at, client_updated_at, updated_by, device_id, version')
+      .select(
+        'id, scope, payload, substation_id, deleted, updated_at, client_updated_at, updated_by, device_id, version',
+      )
       .eq('scope', scope)
       .gt('updated_at', cursor)
       .order('updated_at', { ascending: true })
@@ -1593,18 +1591,11 @@ export async function syncScope(scope) {
       return
     }
     for (const row of data || []) {
-      await idbPutRecord(scope, {
-        id: row.id,
-        payload: row.payload || {},
-        sync_status: 'synced',
-        updated_at: row.updated_at,
-        client_updated_at: row.client_updated_at || row.updated_at,
-        server_received_at: row.updated_at,
-        updated_by: row.updated_by || '',
-        device_id: row.device_id || '',
-        version: row.version || 1,
-        deleted: Boolean(row.deleted),
-      })
+      const idbRecord = toErpIdbRecord(row)
+      if (!idbRecord) {
+        continue
+      }
+      await idbPutRecord(scope, idbRecord)
     }
     if (data?.length) {
       cursor = data[data.length - 1].updated_at

@@ -1,4 +1,9 @@
 import { compareByDate, formatDate, getDayName } from './dateUtils'
+import {
+  resolveDlrModuleName,
+  resolveDlrOperationalDate,
+  resolveDlrSubstationId,
+} from './dlrRecordNormalize'
 import { formatInteger, formatNumber, safeText } from './reportFormats'
 import {
   getInterruptionOverlayHourIndexes,
@@ -2034,16 +2039,20 @@ export function buildDailyLogConfiguration({
 
 export function listDailyLogRecords(records = [], substationId) {
   const latestByDateKey = new Map()
+  const targetSubstationId = String(substationId || '').trim()
 
   for (const record of records || []) {
-    if (record?.moduleName !== 'daily_log') {
-      continue
-    }
-    if (substationId && record?.substationId !== substationId) {
+    if (resolveDlrModuleName(record) !== 'daily_log') {
       continue
     }
 
-    const dedupeKey = `${record.substationId || ''}::${record.operationalDate || ''}`
+    const recordSubstationId = resolveDlrSubstationId(record)
+    if (targetSubstationId && recordSubstationId !== targetSubstationId) {
+      continue
+    }
+
+    const operationalDate = resolveDlrOperationalDate(record)
+    const dedupeKey = `${recordSubstationId || ''}::${operationalDate || ''}`
     const existing = latestByDateKey.get(dedupeKey)
     if (!existing) {
       latestByDateKey.set(dedupeKey, record)
@@ -2063,7 +2072,15 @@ export function listDailyLogRecords(records = [], substationId) {
   }
 
   return Array.from(latestByDateKey.values())
-    .sort((left, right) => compareByDate(right.operationalDate, left.operationalDate))
+    .map((record) => ({
+      ...record,
+      operationalDate: resolveDlrOperationalDate(record) || record.operationalDate,
+      substationId: resolveDlrSubstationId(record) || record.substationId,
+      moduleName: 'daily_log',
+    }))
+    .sort((left, right) =>
+      compareByDate(resolveDlrOperationalDate(right), resolveDlrOperationalDate(left)),
+    )
 }
 
 function normalizeFeederLookupToken(value) {
@@ -2176,9 +2193,11 @@ function remapFeederEventIds(events = [], record, currentFeeders = []) {
 }
 
 export function findCarryForwardSnapshot(records, substationId, operationalDate, feeders = []) {
-  const priorRecords = listDailyLogRecords(records, substationId).filter(
-    (record) => record.operationalDate < operationalDate,
-  )
+  const selectedDate = resolveDlrOperationalDate({ operationalDate }) || String(operationalDate || '').trim()
+  const priorRecords = listDailyLogRecords(records, substationId).filter((record) => {
+    const recordDate = resolveDlrOperationalDate(record)
+    return recordDate && selectedDate && recordDate < selectedDate
+  })
 
   if (!priorRecords.length) {
     return {
@@ -2195,7 +2214,8 @@ export function findCarryForwardSnapshot(records, substationId, operationalDate,
   previousDay.setDate(previousDay.getDate() - 1)
   const previousDayLabel = previousDay.toISOString().slice(0, 10)
   const preferredRecord =
-    priorRecords.find((record) => record.operationalDate === previousDayLabel) || priorRecords[0]
+    priorRecords.find((record) => resolveDlrOperationalDate(record) === previousDayLabel) ||
+    priorRecords[0]
 
   const valuesByFeederId = {}
   const feederMetricById = {}
