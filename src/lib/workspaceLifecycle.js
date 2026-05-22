@@ -20,6 +20,10 @@ import { getNowIso, readScope, writeScope } from './storageAdapter'
 export const LOGIN_MESSAGES = {
   PENDING: 'Your account is pending approval.',
   DISABLED: 'Your account has been disabled by admin.',
+  SUBSTATION_DISABLED: 'Your substation access is disabled. Contact admin.',
+  NO_SUBSTATION_ASSIGNED: 'No substation assigned to your account. Contact admin.',
+  SUBSTATION_NOT_FOUND: 'Substation not found. Contact admin.',
+  /** @deprecated use SUBSTATION_NOT_FOUND or SUBSTATION_DISABLED */
   SUBSTATION_REMOVED: 'Your substation access has been removed. Contact main admin.',
   DELETED: 'This account has been deleted.',
 }
@@ -101,6 +105,31 @@ export function resolveFeederDisplayName(feeders, feederId, fallback = '-') {
   return match?.name || match?.code || fallback
 }
 
+function findSubstationRow(substations, substationId) {
+  const targetId = toId(substationId)
+  if (!targetId) {
+    return null
+  }
+  return (substations || []).find((item) => toId(item?.id) === targetId) || null
+}
+
+function isSubstationRowDisabled(row) {
+  if (!row) {
+    return false
+  }
+  if (row.deleted === true) {
+    return true
+  }
+  if (row.is_active === false) {
+    return true
+  }
+  const payload = row.payload || row
+  if (payload?.is_active === false || payload?.deleted === true) {
+    return true
+  }
+  return false
+}
+
 export function resolveSubstationForLogin(profile, substations = []) {
   if (!profile || isGlobalAdminProfile(profile)) {
     return { ok: true, substationId: '' }
@@ -111,9 +140,13 @@ export function resolveSubstationForLogin(profile, substations = []) {
     return { ok: false, reason: 'missing_substation' }
   }
 
-  const exists = (substations || []).some((item) => toId(item?.id) === assignedId)
-  if (!exists) {
-    return { ok: false, reason: 'missing_substation' }
+  const row = findSubstationRow(substations, assignedId)
+  if (!row) {
+    return { ok: false, reason: 'substation_not_found' }
+  }
+
+  if (isSubstationRowDisabled(row)) {
+    return { ok: false, reason: 'substation_disabled' }
   }
 
   return { ok: true, substationId: assignedId }
@@ -121,13 +154,21 @@ export function resolveSubstationForLogin(profile, substations = []) {
 
 /**
  * Fail-closed workspace access gate for login and live session checks.
+ * Call only after reference/bootstrap data is loaded (referenceReady).
  */
-export function validateUserWorkspaceAccess(profile, { substations = [], mappings = [] } = {}) {
+export function validateUserWorkspaceAccess(
+  profile,
+  { substations = [], mappings = [], referenceReady = true } = {},
+) {
   if (!profile) {
-    throw new Error(LOGIN_MESSAGES.SUBSTATION_REMOVED)
+    throw new Error('Profile load zala nahi.')
   }
 
   if (isOfflineLocalSingleUserProfile) {
+    return profile
+  }
+
+  if (!referenceReady) {
     return profile
   }
 
@@ -161,20 +202,31 @@ export function validateUserWorkspaceAccess(profile, { substations = [], mapping
   }
 
   const substationCheck = resolveSubstationForLogin(profile, substations)
-  if (!substationCheck.ok) {
-    const allowedIds = getAllowedSubstationIdsForUser({ profile, substations, mappings })
-    if (Array.isArray(allowedIds) && allowedIds.length > 0) {
-      const stillAllowed = allowedIds.some((id) =>
-        (substations || []).some((item) => toId(item?.id) === id),
-      )
-      if (stillAllowed) {
-        return profile
-      }
-    }
-    throw new Error(LOGIN_MESSAGES.SUBSTATION_REMOVED)
+  if (substationCheck.ok) {
+    return profile
   }
 
-  return profile
+  const allowedIds = getAllowedSubstationIdsForUser({ profile, substations, mappings })
+  if (Array.isArray(allowedIds) && allowedIds.length > 0) {
+    const allowedRows = (substations || []).filter((item) => allowedIds.includes(toId(item?.id)))
+    const hasActiveAllowed = allowedRows.some((row) => !isSubstationRowDisabled(row))
+    if (hasActiveAllowed) {
+      return profile
+    }
+    if (allowedRows.length > 0) {
+      throw new Error(LOGIN_MESSAGES.SUBSTATION_DISABLED)
+    }
+  }
+
+  if (substationCheck.reason === 'substation_disabled') {
+    throw new Error(LOGIN_MESSAGES.SUBSTATION_DISABLED)
+  }
+
+  if (substationCheck.reason === 'missing_substation') {
+    throw new Error(LOGIN_MESSAGES.NO_SUBSTATION_ASSIGNED)
+  }
+
+  throw new Error(LOGIN_MESSAGES.SUBSTATION_NOT_FOUND)
 }
 
 function recordMatchesSubstation(record, substationId) {
@@ -749,7 +801,9 @@ export async function loadSubstationsForAccessCheck() {
   }
 
   if (supabase) {
-    const { data, error } = await supabase.from('substations').select('id, name, code')
+    const { data, error } = await supabase
+      .from('substations')
+      .select('id, name, code, is_active')
     if (!error && Array.isArray(data)) {
       return { substations: data, mappings: readMappings() }
     }

@@ -54,7 +54,15 @@ function AdminOnlyPage({ children }) {
 
 function UserManagerPage({ children }) {
 
-  const { canManageUsers } = useAuth()
+  const { canManageUsers, loading, workspaceReady, profileValidationReady } = useAuth()
+
+
+
+  if (loading || !workspaceReady || !profileValidationReady) {
+
+    return <LoadingScreen />
+
+  }
 
 
 
@@ -329,7 +337,7 @@ function PublicRoute() {
 
 function ProtectedRoute() {
 
-  const { session, loading, recoveryMode, profile } = useAuth()
+  const { session, loading, recoveryMode, profile, profileValidationReady, profileError } = useAuth()
 
   const location = useLocation()
 
@@ -346,6 +354,22 @@ function ProtectedRoute() {
   if (!session || recoveryMode) {
 
     return <Navigate to="/login" replace />
+
+  }
+
+
+
+  if (profileValidationReady && !profile) {
+
+    return <Navigate to="/login" replace state={{ authError: profileError || '' }} />
+
+  }
+
+
+
+  if (!profile) {
+
+    return <LoadingScreen />
 
   }
 

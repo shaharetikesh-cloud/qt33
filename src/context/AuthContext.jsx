@@ -58,9 +58,10 @@ import {
   logLoginStabilizeV1,
 } from '../lib/profileLookup'
 import {
-  loadSubstationsForAccessCheck,
-  validateUserWorkspaceAccess,
-} from '../lib/workspaceLifecycle'
+  logAuthBootstrap,
+  validateProfileWithWorkspaceReferences,
+} from '../lib/authBootstrap'
+import { normalizeAccessRole, resolveProfileIds } from '../lib/substationAccess'
 
 const AuthContext = createContext(null)
 const OFFLINE_LOCAL_SINGLE_USER_SESSION = {
@@ -96,16 +97,26 @@ export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [profileLoading, setProfileLoading] = useState(false)
+  const [workspaceBootstrapLoading, setWorkspaceBootstrapLoading] = useState(false)
+  const [workspaceReady, setWorkspaceReady] = useState(false)
+  const [profileValidationReady, setProfileValidationReady] = useState(false)
   const [authBusy, setAuthBusy] = useState(false)
   const [profileError, setProfileError] = useState(
     isLocalSqlMode ? null : supabaseConfigError,
   )
   const [recoveryMode, setRecoveryMode] = useState(false)
   const profileRef = useRef(null)
+  const profileValidationReadyRef = useRef(false)
+  const bootstrapInFlightRef = useRef(null)
 
   useEffect(() => {
     profileRef.current = profile
   }, [profile])
+
+  useEffect(() => {
+    profileValidationReadyRef.current = profileValidationReady
+  }, [profileValidationReady])
 
   const applyAuthPayload = useCallback((payload) => {
     setSession(payload?.session ?? null)
@@ -115,12 +126,8 @@ export function AuthProvider({ children }) {
       bindSyncAuthContext({ profile: payload.profile })
     }
 
-    if (isLocalSqlMode) {
-      if (payload?.profile && isProfileSyncReady(payload.profile)) {
-        void stabilizeSyncForProfile(payload.profile).catch(() => {})
-      } else if (!payload?.profile) {
-        stopSyncEngine()
-      }
+    if (isLocalSqlMode && !payload?.profile) {
+      stopSyncEngine()
     }
 
     if (payload?.session && !payload?.profile) {
@@ -131,63 +138,128 @@ export function AuthProvider({ children }) {
     setProfileError(isLocalSqlMode ? null : supabaseConfigError)
   }, [])
 
-  const loadSupabaseProfile = useCallback(async (userId, options = {}) => {
-    if (!supabase || !userId) {
-      setProfile(null)
-      return null
-    }
+  const resetBootstrapState = useCallback(() => {
+    setProfileLoading(false)
+    setWorkspaceBootstrapLoading(false)
+    setWorkspaceReady(false)
+    setProfileValidationReady(false)
+  }, [])
 
-    const authUser = firebaseAuth?.currentUser
-    const uid = authUser?.uid || userId
-    const email = String(options.email || authUser?.email || '').trim().toLowerCase()
-
-    const { profile, debug } = await lookupLoginProfile(supabase, {
-      uid,
-      email,
-      username: options.username || '',
-      loginInput: options.username || options.email || email,
-    })
-
-    logLoginStabilizeV1({
-      uid,
-      email,
-      loginInput: options.username || options.email || email,
-      foundBy: debug?.found_by,
-      profile,
-      queryError: debug?.errors?.[0] || null,
-    })
-
-    if (profile && isDeletedProfile(profile)) {
-      setProfile(null)
-      setProfileError(LOGIN_MESSAGES.DELETED)
-      return null
-    }
-
-    if (!profile) {
-      setProfile(null)
-      setProfileError(PROFILE_NOT_FOUND_LOGIN_MESSAGE)
-      return null
-    }
-
-    try {
-      const accessContext = await loadSubstationsForAccessCheck()
-      validateUserWorkspaceAccess(profile, accessContext)
-    } catch (accessError) {
-      setProfile(null)
-      setProfileError(accessError?.message || LOGIN_MESSAGES.SUBSTATION_REMOVED)
-      return null
-    }
-
-    setProfile(profile)
+  const finalizeValidatedProfile = useCallback((nextProfile, options = {}) => {
+    setProfile(nextProfile)
     setProfileError(null)
-    bindSyncAuthContext({ profile })
-    if (isProfileSyncReady(profile)) {
+    setWorkspaceReady(true)
+    setProfileValidationReady(true)
+    bindSyncAuthContext({ profile: nextProfile })
+    if (nextProfile && isProfileSyncReady(nextProfile) && options.startSync !== false) {
       if (isLocalSqlMode) {
-        void stabilizeSyncForProfile(profile).catch(() => {})
+        void stabilizeSyncForProfile(nextProfile).catch(() => {})
       }
     }
-    return profile
+    return nextProfile
   }, [])
+
+  const resolveAuthenticatedProfile = useCallback(
+    async (options = {}) => {
+      if (bootstrapInFlightRef.current) {
+        return bootstrapInFlightRef.current
+      }
+
+      const run = async () => {
+        const authUser = firebaseAuth?.currentUser
+        const userId = String(options.userId || authUser?.uid || '').trim()
+        logAuthBootstrap('[auth:bootstrap:start]', {
+          userId,
+          mode: isLocalSqlMode ? 'local-sql' : 'supabase',
+        })
+
+        setProfileLoading(true)
+        setWorkspaceBootstrapLoading(false)
+        setWorkspaceReady(false)
+        setProfileValidationReady(false)
+        setProfileError(isLocalSqlMode ? null : supabaseConfigError)
+
+        try {
+          let nextProfile = null
+
+          if (isLocalSqlMode) {
+            const payload = await fetchLocalSession()
+            if (payload?.session?.user && !payload.session.user.emailVerified) {
+              await localSignOut()
+              throw new Error('Email verify kelya nantarach dashboard access milel.')
+            }
+            nextProfile = payload?.profile || null
+          } else if (supabase && userId) {
+            const email = String(options.email || authUser?.email || '').trim().toLowerCase()
+            const { profile: lookedUp, debug } = await lookupLoginProfile(supabase, {
+              uid: userId,
+              email,
+              username: options.username || '',
+              loginInput: options.username || options.email || email,
+            })
+            logLoginStabilizeV1({
+              uid: userId,
+              email,
+              loginInput: options.username || options.email || email,
+              foundBy: debug?.found_by,
+              profile: lookedUp,
+              queryError: debug?.errors?.[0] || null,
+            })
+            nextProfile = lookedUp
+          }
+
+          if (nextProfile && isDeletedProfile(nextProfile)) {
+            throw new Error(LOGIN_MESSAGES.DELETED)
+          }
+
+          if (!nextProfile) {
+            setProfile(null)
+            setProfileError(PROFILE_NOT_FOUND_LOGIN_MESSAGE)
+            setProfileValidationReady(true)
+            throw new Error(PROFILE_NOT_FOUND_LOGIN_MESSAGE)
+          }
+
+          logAuthBootstrap('[auth:profile:loaded]', {
+            userId: resolveProfileIds(nextProfile).profileId || userId,
+            role: normalizeAccessRole(nextProfile?.role),
+            substation_id: resolveProfileIds(nextProfile).substationId || null,
+          })
+
+          setWorkspaceBootstrapLoading(true)
+          await validateProfileWithWorkspaceReferences(nextProfile, {
+            runBootstrap: isLocalSqlMode,
+            forceBootstrap: Boolean(options.forceBootstrap),
+          })
+          setWorkspaceBootstrapLoading(false)
+
+          return finalizeValidatedProfile(nextProfile, { startSync: options.startSync })
+        } catch (error) {
+          setProfile(null)
+          setProfileError(error?.message || LOGIN_MESSAGES.DISABLED)
+          setProfileValidationReady(true)
+          if (isLocalSqlMode) {
+            try {
+              await localSignOut()
+            } catch {
+              // ignore sign-out errors during failed bootstrap
+            }
+            stopSyncEngine()
+          }
+          throw error
+        } finally {
+          setProfileLoading(false)
+          setWorkspaceBootstrapLoading(false)
+        }
+      }
+
+      const promise = run().finally(() => {
+        bootstrapInFlightRef.current = null
+      })
+      bootstrapInFlightRef.current = promise
+      return promise
+    },
+    [finalizeValidatedProfile],
+  )
 
   const syncSupabaseSessionState = useCallback(
     async (event, nextSession) => {
@@ -201,6 +273,7 @@ export function AuthProvider({ children }) {
         setRecoveryMode(false)
         setProfile(null)
         setProfileError(supabaseConfigError)
+        resetBootstrapState()
         if (isLocalSqlMode) {
           stopSyncEngine()
         } else {
@@ -209,48 +282,41 @@ export function AuthProvider({ children }) {
         return
       }
 
-      const loadedProfile = await loadSupabaseProfile(nextSession.user.id, {
-        email: nextSession.user.email || '',
-      })
-      if (loadedProfile) {
-        bindSyncAuthContext({ profile: loadedProfile })
-        if (isProfileSyncReady(loadedProfile)) {
-          if (isLocalSqlMode) {
-            void stabilizeSyncForProfile(loadedProfile).catch(() => {})
-          } else {
-            handleSyncAuthEvent(event || 'SIGNED_IN', { profile: loadedProfile })
-          }
+      try {
+        const loadedProfile = await resolveAuthenticatedProfile({
+          userId: nextSession.user.id,
+          email: nextSession.user.email || '',
+          startSync: false,
+        })
+        if (loadedProfile && !isLocalSqlMode) {
+          handleSyncAuthEvent(event || 'SIGNED_IN', { profile: loadedProfile })
         }
+      } catch {
+        // profileError already set; keep user on login when validation fails
       }
     },
-    [loadSupabaseProfile],
+    [resolveAuthenticatedProfile, resetBootstrapState],
   )
 
   const bootstrapLocalSession = useCallback(async () => {
     const payload = await fetchLocalSession()
-    if (payload?.profile && isDeletedProfile(payload.profile)) {
-      await localSignOut()
+    if (!firebaseAuth?.currentUser) {
       applyAuthPayload({ session: null, profile: null })
-      throw new Error(LOGIN_MESSAGES.DELETED)
+      resetBootstrapState()
+      return
     }
-    if (payload?.profile) {
-      try {
-        const accessContext = await loadSubstationsForAccessCheck()
-        validateUserWorkspaceAccess(payload.profile, accessContext)
-      } catch (accessError) {
-        await localSignOut()
-        applyAuthPayload({ session: null, profile: null })
-        throw accessError
-      }
-    }
-    if (payload?.session?.user && !payload.session.user.emailVerified) {
-      await localSignOut()
-      applyAuthPayload({ session: null, profile: null })
-      throw new Error('Email verify kelya nantarach dashboard access milel.')
-    }
-    applyAuthPayload(payload)
+
+    setSession(payload?.session ?? null)
     setRecoveryMode(false)
-  }, [applyAuthPayload])
+
+    if (!payload?.session) {
+      applyAuthPayload({ session: null, profile: null })
+      resetBootstrapState()
+      return
+    }
+
+    await resolveAuthenticatedProfile({ startSync: true })
+  }, [applyAuthPayload, resolveAuthenticatedProfile, resetBootstrapState])
 
   useEffect(() => {
     setSupabaseAccessTokenProvider(async ({ forceRefresh = false } = {}) => {
@@ -299,6 +365,8 @@ export function AuthProvider({ children }) {
       })
       setRecoveryMode(false)
       setProfileError(null)
+      setWorkspaceReady(true)
+      setProfileValidationReady(true)
       setLoading(false)
       return () => {}
     }
@@ -343,33 +411,17 @@ export function AuthProvider({ children }) {
           })
         : () => {}
       const unsubscribeToken = firebaseAuth
-        ? onIdTokenChanged(firebaseAuth, async (user) => {
+        ? onIdTokenChanged(firebaseAuth, (user) => {
             if (!alive || !user) {
               return
             }
-            try {
-              const payload = await fetchLocalSession()
-              if (!payload?.profile) {
-                await localSignOut()
-                applyAuthPayload({ session: null, profile: null })
-                setProfileError(LOGIN_MESSAGES.SUBSTATION_REMOVED)
-                return
-              }
-              const accessContext = await loadSubstationsForAccessCheck()
-              validateUserWorkspaceAccess(payload.profile, accessContext)
-              applyAuthPayload(payload)
-            } catch (accessError) {
-              await localSignOut()
-              applyAuthPayload({ session: null, profile: null })
-              setProfileError(accessError?.message || LOGIN_MESSAGES.DISABLED)
+            const currentProfile = profileRef.current
+            if (!currentProfile || !profileValidationReadyRef.current) {
               return
             }
-            const currentProfile = profileRef.current
-            if (currentProfile) {
-              bindSyncAuthContext({ profile: currentProfile })
-            }
+            bindSyncAuthContext({ profile: currentProfile })
             handleSyncAuthEvent('TOKEN_REFRESHED', {
-              profile: currentProfile || null,
+              profile: currentProfile,
             })
           })
         : () => {}
@@ -437,6 +489,8 @@ export function AuthProvider({ children }) {
     const forceReadyTimer = window.setTimeout(() => {
       setLoading(false)
       setProfileError(null)
+      setWorkspaceReady(true)
+      setProfileValidationReady(true)
       if (!session) {
         applyAuthPayload({
           session: OFFLINE_LOCAL_SINGLE_USER_SESSION,
@@ -459,21 +513,18 @@ export function AuthProvider({ children }) {
 
     try {
       if (isLocalSqlMode) {
-        const payload = await localSignIn({
+        await localSignIn({
           identifier: identifier || username || email,
           password,
         })
-        if (payload?.profile && isDeletedProfile(payload.profile)) {
-          await localSignOut()
-          applyAuthPayload({ session: null, profile: null })
-          throw new Error(LOGIN_MESSAGES.DELETED)
-        }
-        applyAuthPayload(payload)
         setRecoveryMode(false)
-        if (payload?.profile && isProfileSyncReady(payload.profile)) {
-          void stabilizeSyncForProfile(payload.profile).catch(() => {})
+        const sessionPayload = await fetchLocalSession()
+        setSession(sessionPayload?.session ?? null)
+        const validatedProfile = await resolveAuthenticatedProfile({ startSync: true })
+        return {
+          session: sessionPayload?.session ?? null,
+          profile: validatedProfile,
         }
-        return payload
       }
 
       if (!supabase) {
@@ -657,16 +708,22 @@ export function AuthProvider({ children }) {
 
     if (isLocalSqlMode) {
       const payload = await fetchLocalSession()
-      applyAuthPayload(payload)
-      return payload?.profile ?? null
+      setSession(payload?.session ?? null)
+      return resolveAuthenticatedProfile({
+        startSync: true,
+        forceBootstrap: true,
+      })
     }
 
     if (!session?.user?.id) {
       return null
     }
 
-    return loadSupabaseProfile(session.user.id, {
+    return resolveAuthenticatedProfile({
+      userId: session.user.id,
       email: session.user.email || '',
+      startSync: true,
+      forceBootstrap: true,
     })
   }
 
@@ -689,6 +746,7 @@ export function AuthProvider({ children }) {
         setSession(null)
         setProfile(null)
         setProfileError(null)
+        resetBootstrapState()
         stopSyncEngine()
         handleSyncAuthEvent('SIGNED_OUT')
         return
@@ -784,11 +842,12 @@ export function AuthProvider({ children }) {
       setSession(null)
       setProfile(null)
       setProfileError(null)
+      resetBootstrapState()
       return payload
     } finally {
       setAuthBusy(false)
     }
-  }, [profile])
+  }, [profile, resetBootstrapState])
 
   const role = profile?.role || ''
   const isMainAdmin = isOfflineLocalSingleUserProfile ? false : isGlobalAdminRole(role)
@@ -798,10 +857,19 @@ export function AuthProvider({ children }) {
   const roleLabel = isOfflineLocalSingleUserProfile ? 'User' : getRoleLabel(role)
   const isReadOnlyUser = isReadOnlyRole(role)
 
+  const authLoading = loading
+  const authBootstrapLoading =
+    authLoading || profileLoading || workspaceBootstrapLoading || !profileValidationReady
+
   const value = {
     session,
     profile,
-    loading,
+    loading: authBootstrapLoading,
+    authLoading,
+    profileLoading,
+    workspaceBootstrapLoading,
+    workspaceReady,
+    profileValidationReady,
     authBusy,
     profileError,
     recoveryMode,

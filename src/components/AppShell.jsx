@@ -90,6 +90,8 @@ export default function AppShell() {
     signOut,
     authBusy,
     profileError,
+    profileValidationReady,
+    loading: authBootstrapLoading,
     roleLabel,
   } = useAuth()
 
@@ -1155,7 +1157,7 @@ export default function AppShell() {
             </section>
           ) : null}
 
-          {profileError ? (
+          {profileError && profileValidationReady && !authBootstrapLoading ? (
             <section className="callout info-callout workspace-inline-note">
               <p>{profileError}</p>
             </section>

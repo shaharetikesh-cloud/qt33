@@ -22,6 +22,7 @@ function mapPublicSubstationRow(row, profile = null) {
     code: row.code || '',
     division: row.division || '',
     location: row.location || '',
+    is_active: row.is_active !== false,
     substation_id: row.id,
     substationId: row.id,
     created_by_profile_id: row.created_by_profile_id || profileId,
@@ -66,7 +67,7 @@ export async function fetchSubstationByProfile(profile) {
 
   const { data, error } = await supabase
     .from('substations')
-    .select('id, name, code, division, location, updated_at')
+    .select('id, name, code, division, location, updated_at, is_active')
     .eq('id', substationId)
     .maybeSingle()
 
@@ -78,6 +79,9 @@ export async function fetchSubstationByProfile(profile) {
   }
 
   if (data?.id) {
+    if (data.is_active === false) {
+      return { substationId, record: { ...mapPublicSubstationRow(data, profile), is_active: false }, source: 'public.substations' }
+    }
     const payload = mapPublicSubstationRow(data, profile)
     await idbPutRecord('substations', {
       id: payload.id,
@@ -142,7 +146,7 @@ export async function fetchAllSubstationsFromCloud(profile) {
 
   const { data, error } = await supabase
     .from('substations')
-    .select('id, name, code, division, location, updated_at')
+    .select('id, name, code, division, location, updated_at, is_active')
     .order('name')
 
   if (error) {
@@ -151,6 +155,9 @@ export async function fetchAllSubstationsFromCloud(profile) {
   }
 
   for (const row of data || []) {
+    if (row.is_active === false) {
+      continue
+    }
     const payload = mapPublicSubstationRow(row, profile)
     if (!payload) {
       continue

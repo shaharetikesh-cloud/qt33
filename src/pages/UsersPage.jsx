@@ -1,4 +1,4 @@
-import { startTransition, useEffect, useMemo, useState } from 'react'
+import { startTransition, useEffect, useMemo, useRef, useState } from 'react'
 import AdminDeleteUserModal from '../components/AdminDeleteUserModal'
 import { useAuth } from '../context/AuthContext'
 import { adminHardDeleteUser } from '../lib/adminDeleteUser'
@@ -97,6 +97,9 @@ export default function UsersPage() {
     updateUserByAdmin,
     resetUserPasswordByAdmin,
     refreshProfile,
+    loading: authBootstrapLoading,
+    workspaceReady,
+    profileValidationReady,
   } = useAuth()
   const actorRole = profile?.role || ''
   const isSubstationAdmin = isSubstationAdminRole(actorRole)
@@ -128,6 +131,33 @@ export default function UsersPage() {
   const [repairingLinks, setRepairingLinks] = useState(false)
   const [creatorSubstations, setCreatorSubstations] = useState([])
   const [substationsLookupFailed, setSubstationsLookupFailed] = useState(false)
+  const loadRequestIdRef = useRef(0)
+  const hasLoadedUsersOnceRef = useRef(false)
+
+  const usersListFilterKey = useMemo(
+    () =>
+      JSON.stringify({
+        search: filters.search,
+        role: filters.role,
+        status: filters.status,
+        substationId: isMainAdmin ? filters.substationId : actorProfileSubstationId,
+        page: filters.page,
+        pageSize: filters.pageSize,
+      }),
+    [
+      actorProfileSubstationId,
+      filters.page,
+      filters.pageSize,
+      filters.role,
+      filters.search,
+      filters.status,
+      filters.substationId,
+      isMainAdmin,
+    ],
+  )
+
+  const actorSubstationReady =
+    isMainAdmin || Boolean(actorProfileSubstationId) || Boolean(substationLinkNotice)
 
   useEffect(() => {
     let active = true
@@ -213,24 +243,35 @@ export default function UsersPage() {
       return
     }
 
+    if (authBootstrapLoading || !workspaceReady || !profileValidationReady) {
+      return
+    }
+
+    if (isSubstationAdmin && !actorSubstationReady) {
+      return
+    }
+
     let active = true
+    const requestId = loadRequestIdRef.current + 1
+    loadRequestIdRef.current = requestId
+    const showTableLoading = !hasLoadedUsersOnceRef.current
 
     async function loadPage() {
-      setLoading(true)
+      if (showTableLoading) {
+        setLoading(true)
+      }
       setError('')
 
       try {
+        const parsedFilters = JSON.parse(usersListFilterKey)
         const [userPayload, substationRows, creatorLookup] = await Promise.all([
-          listUsers({
-            ...filters,
-            substationId: isMainAdmin ? filters.substationId : actorProfileSubstationId,
-          }),
+          listUsers(parsedFilters),
           localListSubstationsForProfiles(),
           fetchSubstationsForCreatorLookup(),
         ])
         const substationCreatorRows = creatorLookup?.rows || []
 
-        if (!active) {
+        if (!active || requestId !== loadRequestIdRef.current) {
           return
         }
 
@@ -248,12 +289,13 @@ export default function UsersPage() {
           setCreatorSubstations(substationCreatorRows)
           setSubstationsLookupFailed(Boolean(creatorLookup?.failed))
         })
+        hasLoadedUsersOnceRef.current = true
       } catch (loadError) {
-        if (active) {
+        if (active && requestId === loadRequestIdRef.current) {
           setError(loadError.message)
         }
       } finally {
-        if (active) {
+        if (active && requestId === loadRequestIdRef.current) {
           setLoading(false)
         }
       }
@@ -264,7 +306,16 @@ export default function UsersPage() {
     return () => {
       active = false
     }
-  }, [actorProfileSubstationId, canManageUsers, filters, isMainAdmin, listUsers])
+  }, [
+    actorSubstationReady,
+    authBootstrapLoading,
+    canManageUsers,
+    isSubstationAdmin,
+    listUsers,
+    profileValidationReady,
+    usersListFilterKey,
+    workspaceReady,
+  ])
 
   function resetForm() {
     setEditingUser(null)
@@ -504,10 +555,13 @@ export default function UsersPage() {
   }
 
   async function reloadUsersList() {
-    const userPayload = await listUsers({
-      ...filters,
-      substationId: isMainAdmin ? filters.substationId : actorProfileSubstationId,
-    })
+    const requestId = loadRequestIdRef.current + 1
+    loadRequestIdRef.current = requestId
+    const parsedFilters = JSON.parse(usersListFilterKey)
+    const userPayload = await listUsers(parsedFilters)
+    if (requestId !== loadRequestIdRef.current) {
+      return
+    }
     startTransition(() => {
       setUsers(userPayload.users || [])
       setPagination(
@@ -558,6 +612,19 @@ export default function UsersPage() {
           Current role: {roleLabel}. Operational pages available rahatil, pan users create/edit
           करण्यासाठी admin role required aahe.
         </p>
+      </section>
+    )
+  }
+
+  if (authBootstrapLoading || !workspaceReady || !profileValidationReady) {
+    return (
+      <section className="content-card">
+        <div className="loading-screen loading-screen-spinner-only" role="status" aria-live="polite">
+          <div className="global-loading-spinner" aria-hidden="true" />
+          <p className="muted-copy" style={{ marginTop: '0.75rem' }}>
+            Loading user management workspace...
+          </p>
+        </div>
       </section>
     )
   }

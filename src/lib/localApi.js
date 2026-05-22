@@ -22,9 +22,10 @@ import {
   ADMIN_DELETED_LOGIN_MESSAGE,
 } from './deletedUsers'
 import {
-  assertLoginProfile,
   lookupLoginProfile,
   logLoginStabilizeV1,
+  LOGIN_MESSAGES,
+  PROFILE_NOT_FOUND_LOGIN_MESSAGE,
 } from './profileLookup'
 import { firebaseAuth } from './firebase'
 import { firebaseApp } from './firebase'
@@ -227,15 +228,22 @@ async function resolveProfileForFirebaseLogin(user, options = {}) {
     loginInput,
   })
 
-  const substations = await localListSubstations({ actor: null })
-  const mappings = await localListUserSubstationMappings()
-
-  try {
-    return assertLoginProfile(profile, debug, { substations, mappings })
-  } catch (error) {
+  if (!profile) {
+    const firstError = debug.errors?.[0]
+    if (firstError?.message) {
+      await signOutFirebaseSession()
+      throw new Error(firstError.message)
+    }
     await signOutFirebaseSession()
-    throw error
+    throw new Error(PROFILE_NOT_FOUND_LOGIN_MESSAGE)
   }
+
+  if (isDeletedProfileRow(profile)) {
+    await signOutFirebaseSession()
+    throw new Error(LOGIN_MESSAGES.DELETED)
+  }
+
+  return profile
 }
 
 async function applySubstationAdminSessionRepair(profile) {
