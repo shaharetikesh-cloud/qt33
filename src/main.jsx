@@ -144,6 +144,14 @@ async function bootstrapApplication() {
   )
 
   registerWebServiceWorker()
+
+  if (import.meta.env.DEV) {
+    import('./lib/dlrAprilToMayRepairBrowser.js')
+      .then(({ attachDlrRepairDevTools }) => attachDlrRepairDevTools())
+      .catch(() => {
+        // optional dev helper
+      })
+  }
 }
 
 void bootstrapApplication().catch((error) => {
