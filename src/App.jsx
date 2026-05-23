@@ -29,6 +29,7 @@ import {
 import { startRouteLoading, stopRouteLoading, subscribePageLoading } from './lib/pageLoading'
 
 import { isOfflineLocalSingleUserProfile } from './lib/runtimeConfig'
+import { WORKSPACE_STATES } from './lib/workspaceLifecycle'
 
 const AppRouter = Capacitor.isNativePlatform() ? HashRouter : BrowserRouter
 
@@ -375,6 +376,32 @@ function PublicRoute() {
 
 
 
+const SUBSTATION_SETUP_ALLOWED_PATHS = new Set([
+  '/app/substations',
+  '/app/session',
+])
+
+function SubstationSetupRouteGuard({ children }) {
+  const { isSubstationSetupRequired, workspaceState } = useAuth()
+  const location = useLocation()
+
+  const setupRequired =
+    isSubstationSetupRequired ||
+    workspaceState === WORKSPACE_STATES.SUBSTATION_SETUP_REQUIRED ||
+    workspaceState === WORKSPACE_STATES.SETUP_REQUIRED
+
+  if (!setupRequired) {
+    return children
+  }
+
+  const path = location.pathname.replace(/\/+$/, '') || '/app'
+  if (SUBSTATION_SETUP_ALLOWED_PATHS.has(path)) {
+    return children
+  }
+
+  return <Navigate to="/app/substations" replace state={{ workspaceSetup: true }} />
+}
+
 function ProtectedRoute() {
 
   const {
@@ -510,7 +537,11 @@ function ProtectedRoute() {
 
     <Suspense fallback={<LoadingScreen />}>
 
-      <AppShell />
+      <SubstationSetupRouteGuard>
+
+        <AppShell />
+
+      </SubstationSetupRouteGuard>
 
     </Suspense>
 

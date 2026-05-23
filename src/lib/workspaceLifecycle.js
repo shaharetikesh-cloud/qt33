@@ -12,21 +12,40 @@ import { supabase } from './supabase'
 import { querySubstationsWithIsActiveFallback } from './substationSchemaFallback'
 import { isOfflineLocalSingleUserProfile } from './runtimeConfig'
 import { scheduleSync } from './syncEngine'
-import {
-  getAllowedSubstationIdsForUser,
-  normalizeAccessRole,
-} from './substationAccess'
+import { normalizeAccessRole, resolveProfileIds } from './substationAccess'
 import { getNowIso, readScope, writeScope } from './storageAdapter'
+import {
+  isGlobalAdminProfile as isGlobalAdminProfileGate,
+  isSubstationAdminSetupRequired,
+  LOGIN_MESSAGES,
+  resolveSubstationForLogin as resolveSubstationForLoginGate,
+  resolveWorkspaceStateForProfile as resolveWorkspaceStateForProfileGate,
+  validateUserWorkspaceAccess as validateUserWorkspaceAccessGate,
+  WORKSPACE_STATES,
+} from './workspaceAccessGate'
 
-export const LOGIN_MESSAGES = {
-  PENDING: 'Your account is pending approval.',
-  DISABLED: 'Your account has been disabled by admin.',
-  SUBSTATION_DISABLED: 'Your substation access is disabled. Contact admin.',
-  NO_SUBSTATION_ASSIGNED: 'No substation assigned to your account. Contact admin.',
-  SUBSTATION_NOT_FOUND: 'Substation not found. Contact admin.',
-  /** @deprecated use SUBSTATION_NOT_FOUND or SUBSTATION_DISABLED */
-  SUBSTATION_REMOVED: 'Your substation access has been removed. Contact main admin.',
-  DELETED: 'This account has been deleted.',
+export {
+  LOGIN_MESSAGES,
+  WORKSPACE_STATES,
+  isSubstationAdminSetupRequired,
+}
+
+function isDev() {
+  return Boolean(import.meta.env?.DEV)
+}
+
+export function logWorkspaceAuth(event, detail = {}) {
+  if (!isDev()) {
+    return
+  }
+  console.info(event, detail)
+}
+
+export function resolveWorkspaceStateForProfile(profile, options = {}) {
+  return resolveWorkspaceStateForProfileGate(profile, {
+    ...options,
+    offlineLocalSingleUser: isOfflineLocalSingleUserProfile,
+  })
 }
 
 const MASTERS_SCOPE = 'masters'
@@ -40,8 +59,6 @@ const NOTICE_SCOPE = 'notice-board'
 const REPORT_SNAPSHOT_SCOPE = 'report-snapshots'
 const FEEDBACK_SCOPE = 'feedback-entries'
 const AUDIT_SCOPE = 'audit-events'
-
-const GLOBAL_ADMIN_ROLES = new Set(['owner', 'main_admin', 'super_admin'])
 
 function toId(value) {
   return String(value || '').trim()
@@ -85,7 +102,7 @@ function writeReferenceCache(value) {
 }
 
 export function isGlobalAdminProfile(profile) {
-  return GLOBAL_ADMIN_ROLES.has(normalizeAccessRole(profile?.role))
+  return isGlobalAdminProfileGate(profile)
 }
 
 export function resolveSubstationDisplayName(substations, substationId, fallback = '-') {
@@ -106,51 +123,8 @@ export function resolveFeederDisplayName(feeders, feederId, fallback = '-') {
   return match?.name || match?.code || fallback
 }
 
-function findSubstationRow(substations, substationId) {
-  const targetId = toId(substationId)
-  if (!targetId) {
-    return null
-  }
-  return (substations || []).find((item) => toId(item?.id) === targetId) || null
-}
-
-function isSubstationRowDisabled(row) {
-  if (!row) {
-    return false
-  }
-  if (row.deleted === true) {
-    return true
-  }
-  if (row.is_active === false) {
-    return true
-  }
-  const payload = row.payload || row
-  if (payload?.is_active === false || payload?.deleted === true) {
-    return true
-  }
-  return false
-}
-
 export function resolveSubstationForLogin(profile, substations = []) {
-  if (!profile || isGlobalAdminProfile(profile)) {
-    return { ok: true, substationId: '' }
-  }
-
-  const assignedId = toId(profile?.substation_id || profile?.substationId)
-  if (!assignedId) {
-    return { ok: false, reason: 'missing_substation' }
-  }
-
-  const row = findSubstationRow(substations, assignedId)
-  if (!row) {
-    return { ok: false, reason: 'substation_not_found' }
-  }
-
-  if (isSubstationRowDisabled(row)) {
-    return { ok: false, reason: 'substation_disabled' }
-  }
-
-  return { ok: true, substationId: assignedId }
+  return resolveSubstationForLoginGate(profile, substations)
 }
 
 /**
@@ -161,73 +135,33 @@ export function validateUserWorkspaceAccess(
   profile,
   { substations = [], mappings = [], referenceReady = true } = {},
 ) {
-  if (!profile) {
-    throw new Error('Profile load zala nahi.')
-  }
-
-  if (isOfflineLocalSingleUserProfile) {
-    return profile
-  }
-
-  if (!referenceReady) {
-    return profile
-  }
-
-  if (profile.deleted_at) {
-    throw new Error(LOGIN_MESSAGES.DELETED)
-  }
-
-  const approvalStatus = String(profile.approval_status || '').trim().toLowerCase()
-  if (approvalStatus === 'deleted') {
-    throw new Error(LOGIN_MESSAGES.DELETED)
-  }
-
-  if (approvalStatus === 'pending') {
-    throw new Error(LOGIN_MESSAGES.PENDING)
-  }
-
-  if (approvalStatus === 'rejected') {
-    throw new Error(LOGIN_MESSAGES.DISABLED)
-  }
-
-  if (profile.is_active === false || approvalStatus === 'inactive' || approvalStatus === 'disabled') {
-    throw new Error(LOGIN_MESSAGES.DISABLED)
-  }
-
-  if (approvalStatus && approvalStatus !== 'approved') {
-    throw new Error(LOGIN_MESSAGES.DISABLED)
-  }
-
-  if (isGlobalAdminProfile(profile)) {
-    return profile
-  }
-
-  const substationCheck = resolveSubstationForLogin(profile, substations)
-  if (substationCheck.ok) {
-    return profile
-  }
-
-  const allowedIds = getAllowedSubstationIdsForUser({ profile, substations, mappings })
-  if (Array.isArray(allowedIds) && allowedIds.length > 0) {
-    const allowedRows = (substations || []).filter((item) => allowedIds.includes(toId(item?.id)))
-    const hasActiveAllowed = allowedRows.some((row) => !isSubstationRowDisabled(row))
-    if (hasActiveAllowed) {
-      return profile
-    }
-    if (allowedRows.length > 0) {
-      throw new Error(LOGIN_MESSAGES.SUBSTATION_DISABLED)
-    }
-  }
-
-  if (substationCheck.reason === 'substation_disabled') {
-    throw new Error(LOGIN_MESSAGES.SUBSTATION_DISABLED)
-  }
-
-  if (substationCheck.reason === 'missing_substation') {
-    throw new Error(LOGIN_MESSAGES.NO_SUBSTATION_ASSIGNED)
-  }
-
-  throw new Error(LOGIN_MESSAGES.SUBSTATION_NOT_FOUND)
+  return validateUserWorkspaceAccessGate(profile, {
+    substations,
+    mappings,
+    referenceReady,
+    offlineLocalSingleUser: isOfflineLocalSingleUserProfile,
+    onSubstationSetupRequired: (nextProfile) => {
+      logWorkspaceAuth('[auth:substation-setup-required]', {
+        userId: resolveProfileIds(nextProfile).profileId,
+        role: normalizeAccessRole(nextProfile?.role),
+        substation_id: null,
+      })
+      logWorkspaceAuth('[auth:profile-valid-substation-admin-setup-required]', {
+        userId: resolveProfileIds(nextProfile).profileId,
+        role: normalizeAccessRole(nextProfile?.role),
+        approval_status: nextProfile.approval_status,
+        is_active: nextProfile.is_active,
+      })
+    },
+    onSubstationAccessRemoved: (nextProfile, detail = {}) => {
+      logWorkspaceAuth('[auth:substation-access-removed]', {
+        userId: resolveProfileIds(nextProfile).profileId,
+        role: normalizeAccessRole(nextProfile?.role),
+        substation_id: detail.substation_id || null,
+        reason: detail.reason || '',
+      })
+    },
+  })
 }
 
 function recordMatchesSubstation(record, substationId) {

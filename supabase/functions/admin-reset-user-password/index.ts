@@ -1,18 +1,42 @@
 import {
   assertActorCanManageUsers,
   assertScopedAccess,
+  corsPreflightResponse,
   getAdminClient,
   jsonResponse,
   loadActorProfile,
   verifyFirebaseTokenFromRequest,
 } from '../_shared/auth.ts'
+import {
+  firebasePasswordMatchesEmail,
+  updateFirebaseUserPassword,
+} from '../_shared/firebaseAdminAuth.ts'
+import { validatePasswordStrength } from '../_shared/passwordValidation.ts'
 
 type ResetPasswordBody = {
   userId?: string
   temporaryPassword?: string
 }
 
+const SUCCESS_MESSAGE =
+  'Temporary password set in Firebase. User must change password on next login.'
+
+function resolveTargetFirebaseUid(targetUser: {
+  firebase_uid?: string | null
+  auth_user_id?: string | null
+}) {
+  const firebaseUid = String(targetUser.firebase_uid || '').trim()
+  if (firebaseUid) {
+    return firebaseUid
+  }
+  return String(targetUser.auth_user_id || '').trim()
+}
+
 Deno.serve(async (request) => {
+  if (request.method === 'OPTIONS') {
+    return corsPreflightResponse()
+  }
+
   if (request.method !== 'POST') {
     return jsonResponse(405, { error: 'Method not allowed' })
   }
@@ -25,16 +49,22 @@ Deno.serve(async (request) => {
     const body = (await request.json()) as ResetPasswordBody
     const userId = String(body.userId || '').trim()
     const temporaryPassword = String(body.temporaryPassword || '')
-    if (!userId || temporaryPassword.length < 8) {
+    if (!userId) {
+      return jsonResponse(400, { error: 'userId is required.' })
+    }
+
+    try {
+      validatePasswordStrength(temporaryPassword)
+    } catch (validationError) {
       return jsonResponse(400, {
-        error: 'userId and temporaryPassword(min 8) are required.',
+        error: validationError instanceof Error ? validationError.message : 'Invalid password.',
       })
     }
 
     const admin = getAdminClient()
     const { data: targetUser, error: targetError } = await admin
       .from('profiles')
-      .select('id, role, substation_id, email')
+      .select('id, role, substation_id, email, firebase_uid, auth_user_id')
       .eq('id', userId)
       .maybeSingle()
 
@@ -57,35 +87,53 @@ Deno.serve(async (request) => {
       })
     }
 
-    const loginResponse = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${firebaseWebApiKey}`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          email: targetUser.email,
-          password: temporaryPassword,
-          returnSecureToken: true,
-        }),
-      },
+    const targetFirebaseUid = resolveTargetFirebaseUid(targetUser)
+    if (!targetFirebaseUid) {
+      return jsonResponse(400, {
+        error: 'Target Firebase UID missing in profile.',
+      })
+    }
+
+    // Idempotent: if the temp password already works, skip accounts:update but still
+    // set must_change_password so the user is forced through /app/session.
+    const passwordAlreadyMatches = await firebasePasswordMatchesEmail(
+      targetUser.email,
+      temporaryPassword,
+      firebaseWebApiKey,
     )
 
-    if (loginResponse.ok) {
-      return jsonResponse(409, {
-        error: 'Temporary password matches existing password. Choose another password.',
+    if (!passwordAlreadyMatches) {
+      await updateFirebaseUserPassword(targetFirebaseUid, temporaryPassword)
+    }
+
+    const updatedAt = new Date().toISOString()
+    const { error: profileUpdateError } = await admin
+      .from('profiles')
+      .update({
+        must_change_password: true,
+        updated_at: updatedAt,
+      })
+      .eq('id', userId)
+
+    if (profileUpdateError) {
+      return jsonResponse(500, {
+        error: `Firebase password updated but profile flag failed: ${profileUpdateError.message}`,
       })
     }
 
     return jsonResponse(200, {
-      message:
-        'Password reset request accepted. Complete actual reset using secure backend admin API.',
-      note: 'This function enforces role/scope and validates request shape.',
+      ok: true,
+      mustChangePassword: true,
+      message: SUCCESS_MESSAGE,
+      idempotent: passwordAlreadyMatches,
     })
   } catch (error) {
-    return jsonResponse(401, {
-      error: error instanceof Error ? error.message : 'Unauthorized request.',
-    })
+    const message = error instanceof Error ? error.message : 'Unauthorized request.'
+    const status = message.includes('Cannot manage user') ||
+        message.includes('cannot manage') ||
+        message.includes('outside assigned substation')
+      ? 403
+      : 401
+    return jsonResponse(status, { error: message })
   }
 })

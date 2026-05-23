@@ -61,6 +61,10 @@ import {
   logAuthBootstrap,
   validateProfileWithWorkspaceReferences,
 } from '../lib/authBootstrap'
+import {
+  isSubstationAdminSetupRequired,
+  WORKSPACE_STATES,
+} from '../lib/workspaceLifecycle'
 import { normalizeAccessRole, resolveProfileIds } from '../lib/substationAccess'
 
 const AuthContext = createContext(null)
@@ -101,6 +105,7 @@ export function AuthProvider({ children }) {
   const [workspaceBootstrapLoading, setWorkspaceBootstrapLoading] = useState(false)
   const [workspaceReady, setWorkspaceReady] = useState(false)
   const [profileValidationReady, setProfileValidationReady] = useState(false)
+  const [workspaceState, setWorkspaceState] = useState(WORKSPACE_STATES.READY)
   const [authBusy, setAuthBusy] = useState(false)
   const [profileError, setProfileError] = useState(
     isLocalSqlMode ? null : supabaseConfigError,
@@ -143,15 +148,26 @@ export function AuthProvider({ children }) {
     setWorkspaceBootstrapLoading(false)
     setWorkspaceReady(false)
     setProfileValidationReady(true)
+    setWorkspaceState(WORKSPACE_STATES.READY)
   }, [])
 
   const finalizeValidatedProfile = useCallback((nextProfile, options = {}) => {
+    const nextWorkspaceState = options.workspaceState || WORKSPACE_STATES.READY
     setProfile(nextProfile)
     setProfileError(null)
+    setWorkspaceState(nextWorkspaceState)
     setWorkspaceReady(true)
     setProfileValidationReady(true)
     bindSyncAuthContext({ profile: nextProfile })
-    if (nextProfile && isProfileSyncReady(nextProfile) && options.startSync !== false) {
+    const setupRequired =
+      nextWorkspaceState === WORKSPACE_STATES.SUBSTATION_SETUP_REQUIRED ||
+      nextWorkspaceState === WORKSPACE_STATES.SETUP_REQUIRED
+    if (
+      nextProfile &&
+      !setupRequired &&
+      isProfileSyncReady(nextProfile) &&
+      options.startSync !== false
+    ) {
       if (isLocalSqlMode) {
         void stabilizeSyncForProfile(nextProfile).catch(() => {})
       }
@@ -226,15 +242,21 @@ export function AuthProvider({ children }) {
           })
 
           setWorkspaceBootstrapLoading(true)
-          await validateProfileWithWorkspaceReferences(nextProfile, {
+          const validation = await validateProfileWithWorkspaceReferences(nextProfile, {
             runBootstrap: isLocalSqlMode,
             forceBootstrap: Boolean(options.forceBootstrap),
           })
           setWorkspaceBootstrapLoading(false)
+          const validatedProfile = validation?.profile || nextProfile
+          const resolvedWorkspaceState = validation?.workspaceState || WORKSPACE_STATES.READY
 
-          return finalizeValidatedProfile(nextProfile, { startSync: options.startSync })
+          return finalizeValidatedProfile(validatedProfile, {
+            startSync: options.startSync,
+            workspaceState: resolvedWorkspaceState,
+          })
         } catch (error) {
           setProfile(null)
+          setWorkspaceState(WORKSPACE_STATES.READY)
           setProfileError(error?.message || LOGIN_MESSAGES.DISABLED)
           setProfileValidationReady(true)
           if (isLocalSqlMode) {
@@ -852,6 +874,10 @@ export function AuthProvider({ children }) {
   const role = profile?.role || ''
   const isMainAdmin = isOfflineLocalSingleUserProfile ? false : isGlobalAdminRole(role)
   const isSubstationAdmin = isSubstationAdminRole(role)
+  const isSubstationSetupRequired =
+    workspaceState === WORKSPACE_STATES.SUBSTATION_SETUP_REQUIRED ||
+    workspaceState === WORKSPACE_STATES.SETUP_REQUIRED ||
+    (Boolean(profile) && isSubstationAdminSetupRequired(profile))
   const isAdmin = canManageUsersByRole(role)
   const canManageUsers = canManageUsersByRole(role)
   const roleLabel = isOfflineLocalSingleUserProfile ? 'User' : getRoleLabel(role)
@@ -886,6 +912,8 @@ export function AuthProvider({ children }) {
     profileLoading,
     workspaceBootstrapLoading,
     workspaceReady,
+    workspaceState,
+    isSubstationSetupRequired,
     profileValidationReady,
     authBusy,
     profileError,

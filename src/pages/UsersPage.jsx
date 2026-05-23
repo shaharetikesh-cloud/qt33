@@ -501,9 +501,16 @@ export default function UsersPage() {
 
     try {
       const payload = await resetUserPasswordByAdmin(user.id, temporaryPassword)
+      if (payload?.ok !== true) {
+        throw new Error(
+          payload?.error ||
+            payload?.message ||
+            'Admin password reset incomplete. Deploy admin-reset-user-password and retry.',
+        )
+      }
       setStatus(
-        payload?.message ||
-          'Temporary password set zala. User la first login nantar password change karava lagel.',
+        payload.message ||
+          'Temporary password set in Firebase. User must change password on next login.',
       )
     } catch (resetError) {
       setError(resetError.message)

@@ -19,6 +19,8 @@ const emptyForm = {
 export default function SubstationsPage() {
   const {
     profile,
+    isSubstationSetupRequired,
+    refreshProfile,
   } = useAuth()
   const [substations, setSubstations] = useState([])
   const [form, setForm] = useState(emptyForm)
@@ -118,6 +120,9 @@ export default function SubstationsPage() {
         })
       })
       await reloadSubstations({ silent: true })
+      if (!editingId && isSubstationSetupRequired) {
+        await refreshProfile().catch(() => {})
+      }
     } catch (submitError) {
       setError(submitError.message)
     } finally {
@@ -152,13 +157,14 @@ export default function SubstationsPage() {
       <section className="content-card">
         <div className="section-heading">
           <div>
-            <p className="eyebrow">Local Setup</p>
-            <h2>Substation Setup</h2>
+            <p className="eyebrow">Workspace setup</p>
+            <h2>{isSubstationSetupRequired ? 'Create Substation' : 'Substation Setup'}</h2>
           </div>
         </div>
         <p className="muted-copy">
-          Employee master, reports, ani DLR operational records sathi common
-          location master ithe maintain hoil.
+          {isSubstationSetupRequired
+            ? 'Login successful. Ata aaple substation create kara — he step complete zalyanantar dashboard ani modules unlock hotil.'
+            : 'Employee master, reports, ani DLR operational records sathi common location master ithe maintain hoil.'}
         </p>
       </section>
 

@@ -842,16 +842,14 @@ export async function localDeleteUser(userId, actor = null) {
 }
 
 export async function localResetUserPassword(userId, temporaryPassword) {
-  if (isAdminFunctionsEnabled()) {
-    return invokeAdminFunction('admin-reset-user-password', {
-      userId,
-      temporaryPassword,
-    })
+  if (!isAdminFunctionsEnabled()) {
+    throw new Error(
+      'Set VITE_SUPABASE_ADMIN_FUNCTIONS=true and deploy admin-reset-user-password edge function.',
+    )
   }
 
-  throw new Error(
-    'Set VITE_SUPABASE_ADMIN_FUNCTIONS=true and deploy admin-reset-user-password edge function.',
-  )
+  const { invokeAdminResetUserPasswordEdgeFunction } = await import('./adminResetUserPassword.js')
+  return invokeAdminResetUserPasswordEdgeFunction(userId, temporaryPassword)
 }
 
 export async function localListLoginAudit() {

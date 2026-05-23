@@ -1,0 +1,3 @@
+# Edge Functions: Firebase ID tokens are verified in function code, not by the gateway.
+[functions.admin-reset-user-password]
+verify_jwt = false

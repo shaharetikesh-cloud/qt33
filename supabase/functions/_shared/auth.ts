@@ -1,11 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
-
-type FirebaseLookupResponse = {
-  users?: Array<{
-    localId: string
-    email?: string
-  }>
-}
+import { verifyFirebaseIdToken } from './firebaseTokenVerify.ts'
 
 export type ActorProfile = {
   id: string
@@ -17,10 +11,25 @@ export type ActorProfile = {
 
 const MAIN_ADMIN_ROLES = new Set(['super_admin', 'main_admin', 'owner', 'admin'])
 
+export const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers':
+    'authorization, x-client-info, apikey, content-type, x-firebase-auth',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+}
+
+export function corsPreflightResponse() {
+  return new Response(null, {
+    status: 204,
+    headers: corsHeaders,
+  })
+}
+
 export function jsonResponse(status: number, body: Record<string, unknown>) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
+      ...corsHeaders,
       'Content-Type': 'application/json',
     },
   })
@@ -36,42 +45,16 @@ export function getAdminClient() {
 }
 
 export async function verifyFirebaseTokenFromRequest(request: Request) {
-  const authHeader = request.headers.get('Authorization') || ''
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : ''
-  if (!token) {
-    throw new Error('Missing bearer token.')
+  let rawToken = String(request.headers.get('x-firebase-auth') || '').trim()
+  if (!rawToken) {
+    const authHeader = request.headers.get('Authorization') || ''
+    rawToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : authHeader.trim()
+  }
+  if (!rawToken) {
+    throw new Error('Missing Firebase token (x-firebase-auth or Authorization).')
   }
 
-  const firebaseWebApiKey = Deno.env.get('FIREBASE_WEB_API_KEY') || ''
-  if (!firebaseWebApiKey) {
-    throw new Error('FIREBASE_WEB_API_KEY missing.')
-  }
-
-  const verifyResponse = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${firebaseWebApiKey}`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ idToken: token }),
-    },
-  )
-
-  if (!verifyResponse.ok) {
-    throw new Error('Invalid Firebase token.')
-  }
-
-  const verifyPayload = (await verifyResponse.json()) as FirebaseLookupResponse
-  const firebaseUser = verifyPayload.users?.[0]
-  if (!firebaseUser?.localId) {
-    throw new Error('Firebase user not found for token.')
-  }
-
-  return {
-    uid: firebaseUser.localId,
-    email: firebaseUser.email || '',
-  }
+  return verifyFirebaseIdToken(rawToken)
 }
 
 export async function loadActorProfile(uid: string) {

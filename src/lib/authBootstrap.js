@@ -1,6 +1,12 @@
 import { bootstrapCloudWorkspaceForProfile, fetchSubstationByProfile } from './cloudBootstrap'
 import { isLocalSqlMode } from './runtimeConfig'
-import { isGlobalAdminProfile, loadSubstationsForAccessCheck, validateUserWorkspaceAccess } from './workspaceLifecycle'
+import {
+  isGlobalAdminProfile,
+  loadSubstationsForAccessCheck,
+  resolveWorkspaceStateForProfile,
+  validateUserWorkspaceAccess,
+  WORKSPACE_STATES,
+} from './workspaceLifecycle'
 import { isProfileSyncReady } from './syncEngine'
 import { normalizeAccessRole, resolveProfileIds } from './substationAccess'
 import { isUuidLike } from './substationIds'
@@ -156,9 +162,25 @@ export async function validateProfileWithWorkspaceReferences(profile, options = 
 
   const enriched = await ensureSubstationReferenceForValidation(profile, accessContext)
   logSubstationValidation(profile, enriched)
-  return validateUserWorkspaceAccess(profile, {
+  const validatedProfile = validateUserWorkspaceAccess(profile, {
     substations: enriched.substations,
     mappings: enriched.mappings,
     referenceReady: true,
   })
+  const workspaceState = resolveWorkspaceStateForProfile(validatedProfile, {
+    substations: enriched.substations,
+    mappings: enriched.mappings,
+    referenceReady: true,
+  })
+  if (workspaceState === WORKSPACE_STATES.SUBSTATION_SETUP_REQUIRED) {
+    logAuthBootstrap('[auth:substation-setup-required]', {
+      userId: resolveProfileIds(validatedProfile).profileId,
+      role: normalizeAccessRole(validatedProfile?.role),
+      workspaceState,
+    })
+  }
+  return {
+    profile: validatedProfile,
+    workspaceState,
+  }
 }
