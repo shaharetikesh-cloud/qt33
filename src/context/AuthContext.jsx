@@ -65,6 +65,7 @@ import {
   logAuthBootstrap,
   validateProfileWithWorkspaceReferences,
 } from '../lib/authBootstrap'
+import { consumePendingCloudBootstrap } from '../lib/connectedUpdateMigration'
 import {
   isSubstationAdminSetupRequired,
   WORKSPACE_STATES,
@@ -358,7 +359,8 @@ export function AuthProvider({ children }) {
       return
     }
 
-    await resolveAuthenticatedProfile({ startSync: true })
+    const forceBootstrap = consumePendingCloudBootstrap()
+    await resolveAuthenticatedProfile({ startSync: true, forceBootstrap })
   }, [applyAuthPayload, resolveAuthenticatedProfile, resetBootstrapState])
 
   useEffect(() => {

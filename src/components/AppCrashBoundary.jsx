@@ -1,4 +1,7 @@
 import { Component, useEffect, useState } from 'react'
+import { isConnectedAppProfile, isOfflineAppProfile } from '../lib/appProfile'
+import { repairAppAfterUpdate as repairOfflineAfterUpdate } from '../lib/appUpdateMigration'
+import { repairAppAfterUpdate as repairConnectedAfterUpdate } from '../lib/connectedUpdateMigration'
 
 const CRASH_STORAGE_KEY = 'offline-app-last-crash'
 const CRASH_RELOAD_GUARD_KEY = 'offline-app-crash-reload-guard'
@@ -45,7 +48,14 @@ function persistCrash(payload) {
   }
 }
 
-function CrashScreen({ crash, onReload, onContinueWithoutReload }) {
+function CrashScreen({
+  crash,
+  onReload,
+  onContinueWithoutReload,
+  onRepairAfterUpdate,
+  repairing,
+  repairError,
+}) {
   return (
     <div className="app-crash-screen">
       <div className="loading-card app-crash-card">
@@ -61,9 +71,18 @@ function CrashScreen({ crash, onReload, onContinueWithoutReload }) {
             Source: {crash.source} | Time: {new Date(crash.capturedAt).toLocaleString()}
           </span>
         </div>
+        {repairError ? <p className="form-error">{repairError}</p> : null}
         {crash.stack ? <pre className="app-crash-detail">{crash.stack}</pre> : null}
         <div className="app-crash-actions">
-          <button type="button" className="primary-button" onClick={onReload}>
+          <button
+            type="button"
+            className="primary-button"
+            onClick={onRepairAfterUpdate}
+            disabled={repairing}
+          >
+            {repairing ? 'Repairing…' : 'Repair app after update'}
+          </button>
+          <button type="button" className="ghost-light-button" onClick={onReload}>
             Reload App
           </button>
           <button type="button" className="ghost-light-button" onClick={onContinueWithoutReload}>
@@ -100,6 +119,9 @@ class ReactCrashBoundary extends Component {
           crash={this.state.crash}
           onReload={this.props.onReload}
           onContinueWithoutReload={this.props.onContinueWithoutReload}
+          onRepairAfterUpdate={this.props.onRepairAfterUpdate}
+          repairing={this.props.repairing}
+          repairError={this.props.repairError}
         />
       )
     }
@@ -110,6 +132,8 @@ class ReactCrashBoundary extends Component {
 
 export default function AppCrashBoundary({ children }) {
   const [runtimeCrash, setRuntimeCrash] = useState(null)
+  const [repairing, setRepairing] = useState(false)
+  const [repairError, setRepairError] = useState('')
 
   useEffect(() => {
     function reportCrash(errorLike, source) {
@@ -124,7 +148,6 @@ export default function AppCrashBoundary({ children }) {
       if (message.includes('ResizeObserver loop')) {
         return
       }
-      // Ignore script/resource load noise that does not provide a runtime Error object.
       if (!event.error && event.filename) {
         return
       }
@@ -190,12 +213,35 @@ export default function AppCrashBoundary({ children }) {
     setRuntimeCrash(null)
   }
 
+  async function handleRepairAfterUpdate() {
+    setRepairing(true)
+    setRepairError('')
+
+    try {
+      if (isOfflineAppProfile) {
+        await repairOfflineAfterUpdate()
+      } else if (isConnectedAppProfile) {
+        await repairConnectedAfterUpdate({ reason: 'manual' })
+      } else {
+        await repairOfflineAfterUpdate()
+      }
+      window.location.reload()
+    } catch (error) {
+      setRepairError(error?.message || 'Repair failed. Daily log data was not deleted.')
+    } finally {
+      setRepairing(false)
+    }
+  }
+
   if (runtimeCrash) {
     return (
       <CrashScreen
         crash={runtimeCrash}
         onReload={handleReload}
         onContinueWithoutReload={handleContinueWithoutReload}
+        onRepairAfterUpdate={handleRepairAfterUpdate}
+        repairing={repairing}
+        repairError={repairError}
       />
     )
   }
@@ -204,6 +250,9 @@ export default function AppCrashBoundary({ children }) {
     <ReactCrashBoundary
       onReload={handleReload}
       onContinueWithoutReload={handleContinueWithoutReload}
+      onRepairAfterUpdate={handleRepairAfterUpdate}
+      repairing={repairing}
+      repairError={repairError}
     >
       {children}
     </ReactCrashBoundary>

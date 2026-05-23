@@ -87,6 +87,7 @@ run(getCommand('npm'), ['run', 'android:sync'], { cwd: rootDir })
 const admobApplicationId = getConnectedAdmobApplicationId()
 
 const gradleArgs = [
+  'clean',
   'assembleRelease',
   'bundleRelease',
   '-PconnectedBuild=true',

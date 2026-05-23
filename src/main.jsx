@@ -5,6 +5,9 @@ import './index.css'
 import './responsive-system.css'
 import App from './App.jsx'
 import AppCrashBoundary from './components/AppCrashBoundary.jsx'
+import BootstrapFailureScreen from './components/BootstrapFailureScreen.jsx'
+import { runAppUpdateMigrationGuard } from './lib/appUpdateMigration'
+import { runConnectedUpdateMigrationIfNeeded } from './lib/connectedUpdateMigration'
 import { migrateLegacyLocalScopesToIndexedDb } from './lib/legacyMigration'
 import { initializeNativeRuntime } from './lib/nativeRuntime'
 import { startNetworkLoading, stopNetworkLoading } from './lib/pageLoading'
@@ -31,15 +34,7 @@ function mountIntoRoot(element) {
 }
 
 function renderBootstrapFailure(message) {
-  return (
-    <div className="app-crash-screen">
-      <div className="loading-card app-crash-card">
-        <p className="eyebrow">Startup issue</p>
-        <h1>App start hou shakla nahi</h1>
-        <p>{message}</p>
-      </div>
-    </div>
-  )
+  return <BootstrapFailureScreen message={message} />
 }
 
 async function prepareNativeShell() {
@@ -125,10 +120,12 @@ async function bootstrapApplication() {
     return
   }
 
+  await runAppUpdateMigrationGuard()
   setupGlobalFetchLoadingTracker()
   logConnectedEnvCheck()
   logRuntimeConfigurationStatus()
   await migrateLegacyLocalScopesToIndexedDb()
+  await runConnectedUpdateMigrationIfNeeded()
   if (!isOfflineLocalSingleUserProfile) {
     await initializeSyncEngine()
   }

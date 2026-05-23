@@ -13,9 +13,10 @@ import {
 } from '../lib/uiPreferences'
 import { alertDetailSaved } from '../lib/detailSavedAlert'
 import { loadSessionActivity } from '../lib/unifiedDataService'
-import { backendLabel, isOfflineLocalSingleUserProfile } from '../lib/runtimeConfig'
+import { backendLabel, isConnectedLiveMultiUserProfile, isOfflineLocalSingleUserProfile } from '../lib/runtimeConfig'
 import { APP_VERSION_NAME } from '../lib/appVersion'
 import { BUILD_MARKER } from '../lib/buildInfo'
+import { repairAppAfterUpdate } from '../lib/connectedUpdateMigration'
 
 function resolveDisplayUsername(profile, sessionUser) {
   const direct = String(profile?.username || sessionUser?.username || '').trim()
@@ -55,6 +56,7 @@ export default function SessionPage() {
     changePassword,
     deleteMyAccount,
     authBusy,
+    refreshProfile,
   } = useAuth()
   const groupState = useMemo(() => getNavigationGroupState(), [])
   const [activity, setActivity] = useState({
@@ -78,6 +80,33 @@ export default function SessionPage() {
     isOfflineLocalSingleUserProfile ? estimateStorageUsageKb() : 0,
   )
   const [uiTheme, setUiThemeState] = useState(() => getUiTheme())
+  const [repairStatus, setRepairStatus] = useState('')
+  const [repairBusy, setRepairBusy] = useState(false)
+  async function handleRepairAfterUpdate() {
+    const confirmed = window.confirm(
+      'This clears cached session/sync state on this device and re-downloads workspace data from the cloud. Unsynced pending changes may need a manual sync afterward. Continue?',
+    )
+    if (!confirmed) {
+      return
+    }
+
+    setRepairBusy(true)
+    setRepairStatus('')
+    setError('')
+
+    try {
+      await repairAppAfterUpdate({ reason: 'manual' })
+      if (session?.user) {
+        await refreshProfile()
+      }
+      setRepairStatus('Repair complete. Workspace data refreshed from cloud.')
+    } catch (repairError) {
+      setError(repairError?.message || 'Repair failed. Try again or sign out and sign in.')
+    } finally {
+      setRepairBusy(false)
+    }
+  }
+
   function handleToggleUiTheme() {
     setUiThemeState((current) => {
       const next = current === 'dark' ? 'light' : 'dark'
@@ -254,6 +283,47 @@ export default function SessionPage() {
             </button>
           </div>
           <p className="muted-copy">Data is saved on this device. Regular backup export recommended.</p>
+        </section>
+      ) : null}
+
+      {isConnectedLiveMultiUserProfile ? (
+        <section className="content-card">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">Update recovery</p>
+              <h2>Repair app after update</h2>
+            </div>
+          </div>
+          <div className="details-grid">
+            <article className="detail-card">
+              <h3>App version</h3>
+              <p>{APP_VERSION_NAME}</p>
+              <p className="muted-copy">{BUILD_MARKER}</p>
+            </article>
+            <article className="detail-card">
+              <h3>When to use</h3>
+              <p>After a Play Store update if login, sync, or workspace data looks stale.</p>
+            </article>
+          </div>
+          {repairStatus ? (
+            <div className="callout success-callout">
+              <p>{repairStatus}</p>
+            </div>
+          ) : null}
+          <div className="inline-actions">
+            <button
+              type="button"
+              className="primary-button"
+              onClick={handleRepairAfterUpdate}
+              disabled={repairBusy || authBusy}
+            >
+              {repairBusy ? 'Repairing…' : 'Repair app after update'}
+            </button>
+          </div>
+          <p className="muted-copy">
+            Clears only cache, session, and temporary sync state. Your cloud data is re-downloaded
+            when you are signed in.
+          </p>
         </section>
       ) : null}
 

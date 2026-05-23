@@ -2,6 +2,7 @@ import { Preferences } from '@capacitor/preferences'
 
 const DB_NAME = 'umsw-offline-db'
 const DB_VERSION = 2
+export const IDB_SCHEMA_VERSION = DB_VERSION
 const RECORD_STORE = 'records'
 const SCOPE_INDEX = 'by_scope'
 const RECORD_UPDATED_INDEX = 'by_scope_updated'
@@ -683,6 +684,47 @@ export async function idbGetMeta(key, fallback = null) {
   const tx = db.transaction([META_STORE], 'readonly')
   const row = await requestToPromise(tx.objectStore(META_STORE).get(key))
   return row?.value ?? fallback
+}
+
+export async function idbDeleteMetaByPrefix(prefix) {
+  const normalizedPrefix = String(prefix || '').trim()
+  if (!normalizedPrefix) {
+    return 0
+  }
+
+  const db = await openDb()
+  if (!db) {
+    const snapshot = await readPreferencesSnapshot()
+    const next = snapshot.meta.filter((item) => !String(item.key || '').startsWith(normalizedPrefix))
+    const removed = snapshot.meta.length - next.length
+    if (removed > 0) {
+      await writePreferencesSnapshot({
+        ...snapshot,
+        meta: next,
+      })
+    }
+    return removed
+  }
+
+  const tx = db.transaction([META_STORE], 'readwrite')
+  const store = tx.objectStore(META_STORE)
+  const rows = await requestToPromise(store.getAll())
+  let removed = 0
+  for (const row of rows || []) {
+    if (String(row.key || '').startsWith(normalizedPrefix)) {
+      store.delete(row.key)
+      removed += 1
+    }
+  }
+  await new Promise((resolve, reject) => {
+    tx.oncomplete = resolve
+    tx.onerror = () => reject(tx.error)
+  })
+  return removed
+}
+
+export async function openOfflineDb() {
+  return openDb()
 }
 
 export async function idbSetMeta(key, value) {
