@@ -30,11 +30,11 @@ test('app update migration: version numbers aligned for release', () => {
   const packageJson = read('package.json')
   const buildGradle = read('android/app/build.gradle')
 
-  assert.match(appVersion, /APP_VERSION_NAME = '1\.0\.10'/)
-  assert.match(appVersion, /APP_VERSION_CODE = 11/)
-  assert.match(packageJson, /"version": "1\.0\.10"/)
-  assert.match(buildGradle, /versionCode 11/)
-  assert.match(buildGradle, /versionName "1\.0\.10"/)
+  assert.match(appVersion, /APP_VERSION_NAME = '1\.0\.11'/)
+  assert.match(appVersion, /APP_VERSION_CODE = 12/)
+  assert.match(packageJson, /"version": "1\.0\.11"/)
+  assert.match(buildGradle, /versionCode 12/)
+  assert.match(buildGradle, /versionName "1\.0\.11"/)
 })
 
 test('app update migration: release scripts include build and cap sync', () => {

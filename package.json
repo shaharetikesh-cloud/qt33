@@ -1,7 +1,7 @@
 {
   "name": "unified_msedcl_workspace",
   "private": true,
-  "version": "1.0.10",
+  "version": "1.0.11",
   "type": "module",
   "scripts": {
     "guard:web": "node scripts/ensure-project-root.mjs web-connected-canonical",
