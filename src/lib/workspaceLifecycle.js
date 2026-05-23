@@ -9,6 +9,7 @@ import {
 } from './indexedDb'
 import { getDeviceId } from './clientIdentity'
 import { supabase } from './supabase'
+import { querySubstationsWithIsActiveFallback } from './substationSchemaFallback'
 import { isOfflineLocalSingleUserProfile } from './runtimeConfig'
 import { scheduleSync } from './syncEngine'
 import {
@@ -801,9 +802,13 @@ export async function loadSubstationsForAccessCheck() {
   }
 
   if (supabase) {
-    const { data, error } = await supabase
-      .from('substations')
-      .select('id, name, code, is_active')
+    const { data, error } = await querySubstationsWithIsActiveFallback(
+      (includeIsActive) => {
+        const columns = includeIsActive ? 'id, name, code, is_active' : 'id, name, code'
+        return supabase.from('substations').select(columns)
+      },
+      { context: 'workspace:load-substations-access-check' },
+    )
     if (!error && Array.isArray(data)) {
       return { substations: data, mappings: readMappings() }
     }

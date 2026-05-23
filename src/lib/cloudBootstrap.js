@@ -6,6 +6,10 @@ import { supabase } from './supabase'
 import { normalizeAccessRole, resolveProfileIds } from './substationAccess'
 import { isUuidLike } from './substationIds'
 import { toErpIdbRecord } from './dlrRecordNormalize'
+import {
+  querySubstationMaybeSingleWithIsActiveFallback,
+  querySubstationsWithIsActiveFallback,
+} from './substationSchemaFallback'
 import { getNowIso } from './storageAdapter'
 
 const BOOTSTRAP_CURSOR_FALLBACK = '1970-01-01T00:00:00.000Z'
@@ -55,11 +59,13 @@ export async function fetchSubstationByProfile(profile) {
     return { substationId: '', record: null, source: 'none' }
   }
 
-  const { data, error } = await supabase
-    .from('substations')
-    .select('id, name, code, division, location, updated_at, is_active')
-    .eq('id', substationId)
-    .maybeSingle()
+  const { data, error } = await querySubstationMaybeSingleWithIsActiveFallback(
+    supabase,
+    substationId,
+    'id, name, code, division, location, updated_at, is_active',
+    'id, name, code, division, location, updated_at',
+    { context: 'bootstrap:substation-by-profile' },
+  )
 
   if (error) {
     console.warn('[bootstrap:substation] public.substations lookup failed', {
@@ -134,10 +140,15 @@ export async function fetchAllSubstationsFromCloud(profile) {
   const errors = []
   let substationsFetched = 0
 
-  const { data, error } = await supabase
-    .from('substations')
-    .select('id, name, code, division, location, updated_at, is_active')
-    .order('name')
+  const { data, error } = await querySubstationsWithIsActiveFallback(
+    (includeIsActive) => {
+      const columns = includeIsActive
+        ? 'id, name, code, division, location, updated_at, is_active'
+        : 'id, name, code, division, location, updated_at'
+      return supabase.from('substations').select(columns).order('name')
+    },
+    { context: 'bootstrap:fetch-all-substations' },
+  )
 
   if (error) {
     errors.push(error.message || 'substations-select-failed')
