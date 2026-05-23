@@ -76,6 +76,7 @@ export function resolveDlrOperationalDate(record = {}) {
 /**
  * Resolve hourly grid rows from flattened local records or nested payload.
  * Order: top-level manualRows/rows, then payload, then hourlyRows aliases.
+ * Empty arrays are only authoritative when no populated fallback exists.
  */
 export function resolveDlrManualRows(record = {}) {
   if (!record || typeof record !== 'object') {
@@ -86,25 +87,16 @@ export function resolveDlrManualRows(record = {}) {
       ? record.payload
       : {}
 
-  if (Array.isArray(record.manualRows)) {
-    return record.manualRows
-  }
-  if (Array.isArray(record.rows)) {
-    return record.rows
-  }
-  if (Array.isArray(payload.manualRows)) {
-    return payload.manualRows
-  }
-  if (Array.isArray(payload.rows)) {
-    return payload.rows
-  }
-  if (Array.isArray(payload.hourlyRows)) {
-    return payload.hourlyRows
-  }
-  if (Array.isArray(record.hourlyRows)) {
-    return record.hourlyRows
-  }
-  return []
+  const candidates = [
+    record.manualRows,
+    record.rows,
+    payload.manualRows,
+    payload.rows,
+    payload.hourlyRows,
+    record.hourlyRows,
+  ].filter(Array.isArray)
+
+  return candidates.find((rows) => rows.length > 0) || candidates[0] || []
 }
 
 export function resolveDlrSubstationId(record = {}, { substations = [], fallbackSubstationIds = [] } = {}) {

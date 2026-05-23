@@ -864,20 +864,6 @@ export function AuthProvider({ children }) {
     (hasAuthenticatedSession &&
       (profileLoading || workspaceBootstrapLoading || !profileValidationReady))
 
-  useEffect(() => {
-    if (!authBootstrapLoading) {
-      return undefined
-    }
-
-    const timer = window.setTimeout(() => {
-      setProfileLoading(false)
-      setWorkspaceBootstrapLoading(false)
-      setProfileValidationReady(true)
-    }, 9000)
-
-    return () => window.clearTimeout(timer)
-  }, [authBootstrapLoading])
-
   const value = {
     session,
     profile,
