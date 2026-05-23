@@ -5,10 +5,16 @@ import {
 } from './backupRestore.js'
 import {
   buildFeederKey,
+  buildImportStableKey,
   buildModuleStableKey,
   buildSubstationKey,
   IMPORT_MODULE_IDS,
 } from './importStableKeys.js'
+import {
+  resolveDlrModuleName,
+  resolveDlrOperationalDate,
+  resolveDlrSubstationId,
+} from './dlrRecordNormalize.js'
 import {
   buildImportAccessContext,
   canRecreateDeletedMaster,
@@ -46,6 +52,16 @@ const DLR_MODULE_NAMES = {
   charge_handover: 'charge_handover',
 }
 
+const DLR_IMPORT_MODULE_IDS = new Set([
+  'daily_log',
+  'interruptions',
+  'maintenance',
+  'faults',
+  'battery',
+  'charge_handover',
+  'feeder_history_account',
+])
+
 function toText(value) {
   return String(value ?? '').trim()
 }
@@ -58,40 +74,85 @@ function recordPayload(record) {
   return record?.payload && isPlainObject(record.payload) ? record.payload : record
 }
 
-function inferDailyLogModule(record) {
-  const explicit = toText(record?.moduleName)
-  if (explicit) {
-    return explicit
-  }
-  const payload = recordPayload(record)
-  if (payload?.readings || payload?.feederReadings || payload?.rows || payload?.hourlyRows) {
+function mapResolvedDlrModuleToImportModule(moduleName) {
+  const token = toText(moduleName).toLowerCase().replace(/-/g, '_')
+  if (token === 'daily_log' || token === 'dailylog') {
     return 'daily_log'
   }
-  return ''
+  const targetModule = Object.entries(DLR_MODULE_NAMES).find(([, value]) => value === token)?.[0]
+  return targetModule || ''
 }
 
-function normalizeImportRow(moduleId, rawRecord = {}, context = {}) {
+function normalizeDlrImportRow(moduleId, rawRecord = {}, context = {}) {
   const record = { ...rawRecord }
   const payload = recordPayload(record)
+  const merged = {
+    ...record,
+    ...payload,
+    id: toText(record.id || payload.id),
+  }
+
+  const substationId = resolveDlrSubstationId(merged, {
+    substations: context.substations || [],
+  })
+  const operationalDate = resolveDlrOperationalDate(merged)
+  const moduleName = resolveDlrModuleName(merged) || toText(merged.moduleName)
+
+  const base = {
+    ...merged,
+    substationId,
+    substation_id: substationId,
+    operationalDate,
+    operational_date: operationalDate,
+    logDate: operationalDate,
+    entryDate: operationalDate,
+    faultDate: operationalDate,
+    moduleName,
+    substationCode: toText(merged.substationCode || merged.code || merged.substation_code),
+    substationName: toText(
+      merged.substationName || merged.substation_name || merged.substation,
+    ),
+    feederId: toText(merged.feederId || merged.feeder_id || context.feederId),
+    feederName: toText(merged.feederName || merged.feeder_name || merged.feeder),
+    faultType: toText(merged.faultType || merged.fault_type || payload.faultType),
+    faultTime: toText(merged.faultTime || merged.fault_time || payload.faultTime || merged.time),
+    workType: toText(
+      merged.workType ||
+        merged.work_type ||
+        merged.maintenanceType ||
+        merged.maintenance_type ||
+        merged.eventType,
+    ),
+  }
 
   if (moduleId === 'interruptions') {
     return {
-      ...record,
-      ...payload,
-      substationId: record.substationId || record.substation_id || context.substationId || '',
-      operationalDate:
-        record.operationalDate ||
-        record.operational_date ||
-        context.operationalDate ||
-        payload.date ||
-        '',
-      feederId: record.feederId || record.feeder_id || payload.feederId || payload.feeder_id || '',
-      fromTime: record.fromTime || record.from_time || payload.fromTime || payload.time || '',
-      toTime: record.toTime || record.to_time || payload.toTime || '',
-      eventType: record.eventType || record.event_type || payload.eventType || payload.reason || '',
-      parentRecordId: context.parentRecordId || '',
+      ...base,
+      substationId: substationId || toText(context.substationId),
+      operationalDate: operationalDate || toText(context.operationalDate),
+      logDate: operationalDate || toText(context.operationalDate),
+      feederId: base.feederId || toText(context.feederId),
+      fromTime: toText(
+        merged.fromTime || merged.from_time || payload.fromTime || payload.time || context.fromTime,
+      ),
+      toTime: toText(merged.toTime || merged.to_time || payload.toTime || context.toTime),
+      eventType: toText(
+        merged.eventType || merged.event_type || payload.eventType || payload.reason,
+      ),
+      parentRecordId: toText(context.parentRecordId),
     }
   }
+
+  return base
+}
+
+function normalizeImportRow(moduleId, rawRecord = {}, context = {}) {
+  if (DLR_IMPORT_MODULE_IDS.has(moduleId)) {
+    return normalizeDlrImportRow(moduleId, rawRecord, context)
+  }
+
+  const record = { ...rawRecord }
+  const payload = recordPayload(record)
 
   return {
     ...record,
@@ -147,6 +208,7 @@ export function normalizeImportSource(source) {
 export function extractModuleRecordsFromCanonical(data = {}) {
   const masters = data.masters || {}
   const substations = data.substations || []
+  const dlrContext = { substations }
   const feeders = masters.feeders || []
   const dlrRecords = data.dlrRecords || []
   const notices = data.notices || []
@@ -170,28 +232,33 @@ export function extractModuleRecordsFromCanonical(data = {}) {
   }
 
   for (const record of dlrRecords) {
-    const moduleName = inferDailyLogModule(record)
-    if (moduleName === 'daily_log') {
-      byModule.daily_log.push(normalizeImportRow('daily_log', record))
+    const resolvedModule = resolveDlrModuleName(record)
+    const importModule = mapResolvedDlrModuleToImportModule(resolvedModule)
+
+    if (importModule === 'daily_log') {
+      const dailyRow = normalizeImportRow('daily_log', record, dlrContext)
+      byModule.daily_log.push(dailyRow)
       const payload = recordPayload(record)
       const interruptions = Array.isArray(payload?.interruptions) ? payload.interruptions : []
       for (const interruption of interruptions) {
         byModule.interruptions.push(
           normalizeImportRow('interruptions', interruption, {
-            substationId: record.substationId,
-            operationalDate: record.operationalDate,
-            parentRecordId: record.id,
+            ...dlrContext,
+            substationId: dailyRow.substationId,
+            operationalDate: dailyRow.operationalDate,
+            parentRecordId: dailyRow.id,
           }),
         )
       }
       continue
     }
 
-    const targetModule = Object.entries(DLR_MODULE_NAMES).find(([, value]) => value === moduleName)?.[0]
-    if (targetModule && byModule[targetModule]) {
-      byModule[targetModule].push(normalizeImportRow(targetModule, record))
-      if (targetModule === 'maintenance') {
-        byModule.feeder_history_account.push(normalizeImportRow('feeder_history_account', record))
+    if (importModule && byModule[importModule]) {
+      byModule[importModule].push(normalizeImportRow(importModule, record, dlrContext))
+      if (importModule === 'maintenance') {
+        byModule.feeder_history_account.push(
+          normalizeImportRow('feeder_history_account', record, dlrContext),
+        )
       }
     }
   }
@@ -245,7 +312,7 @@ function buildExistingIndex(records = [], moduleId, resolver = {}) {
       code: row.substationCode,
       name: row.substationName,
     })
-    const { stableKey } = buildModuleStableKey(moduleId, { ...row, substationKey }, resolver)
+    const { stableKey } = buildImportStableKey(moduleId, { ...row, substationKey }, resolver)
     if (id) {
       byId.set(id, row)
     }
@@ -333,7 +400,9 @@ function planModuleImport({
   feederIndex = new Map(),
 }) {
   const preview = createEmptyModulePreview(moduleId, MODULE_LABELS[moduleId] || moduleId)
-  const existingIndex = buildExistingIndex(existingRows, moduleId, context)
+  const existingIndex = buildExistingIndex(existingRows, moduleId, {
+    substations: context.substations || [],
+  })
   const seenStableKeys = new Map()
   const seenIds = new Map()
   const conflicts = []
@@ -346,7 +415,11 @@ function planModuleImport({
       code: incoming.substationCode,
       name: incoming.substationName,
     })
-    const { stableKey, validation } = buildModuleStableKey(moduleId, { ...incoming, substationKey })
+    const {
+      stableKey,
+      validation,
+      warnings: stableKeyWarnings = [],
+    } = buildImportStableKey(moduleId, { ...incoming, substationKey })
 
     const scope = validateImportScope(context, {
       substationId: incoming.substationId,
@@ -374,6 +447,16 @@ function planModuleImport({
       }
       plannedRows.push({ ...rowRef, action: 'error', issues: [{ code: 'missing_stable_key', missing: validation.missing }] })
       continue
+    }
+
+    for (const warning of stableKeyWarnings) {
+      preview.warning += 1
+      if (preview.sampleWarnings.length < 5) {
+        preview.sampleWarnings.push({
+          ref: rowRef,
+          message: warning.message || 'Stable key id fallback used.',
+        })
+      }
     }
 
     if (!scope.ok) {
@@ -518,6 +601,7 @@ export function planWorkspaceImport({
   mode = IMPORT_PLAN_MODES.VALIDATE_ONLY,
   workspace = {},
   confirmUnknownSubstations = false,
+  simulateOfflineProfile = false,
 } = {}) {
   const normalized = normalizeImportSource(source)
   const incomingData = normalized.data || buildCanonicalBackupData()
@@ -533,13 +617,17 @@ export function planWorkspaceImport({
     },
   )
 
-  const context = buildImportAccessContext(profile, {
-    substations: [
-      ...(currentData.substations || []),
-      ...(workspace.substations || []),
-    ],
-    userSubstationMappings: currentData.userSubstationMappings || [],
-  })
+  const context = buildImportAccessContext(
+    profile,
+    {
+      substations: [
+        ...(currentData.substations || []),
+        ...(workspace.substations || []),
+      ],
+      userSubstationMappings: currentData.userSubstationMappings || [],
+    },
+    { offlineLocalSingleUser: simulateOfflineProfile },
+  )
   context.unknownSubstations = new Map()
   context.unknownFeeders = new Map()
 

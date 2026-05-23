@@ -25,11 +25,12 @@ export const UNKNOWN_SUBSTATION_ACTIONS = {
  * @property {Map<string, string>} substationIdToKey
  */
 
-export function buildImportAccessContext(profile, workspace = {}) {
+export function buildImportAccessContext(profile, workspace = {}, options = {}) {
   const substations = workspace.substations || []
   const mappings = workspace.userSubstationMappings || []
   const role = normalizeAccessRole(profile?.role)
-  const isOffline = isOfflineLocalSingleUserProfile
+  const isOffline =
+    Boolean(options.offlineLocalSingleUser) || isOfflineLocalSingleUserProfile
   const isGlobalAdmin = isOffline || isGlobalAdminProfile(profile)
   const allowedSubstationIds = isOffline
     ? null

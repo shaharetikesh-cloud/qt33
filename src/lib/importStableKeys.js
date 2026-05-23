@@ -257,3 +257,45 @@ export function buildModuleStableKey(moduleId, record = {}, context = {}) {
 
   return { stableKey, parts, validation }
 }
+
+/**
+ * Planner/import stable key: composite key when possible; id fallback with warning when id present.
+ */
+export function buildImportStableKey(moduleId, record = {}, context = {}) {
+  const base = buildModuleStableKey(moduleId, record, context)
+  const recordId = toText(record.id)
+
+  if (base.validation.ok || moduleId === 'settings_mappings') {
+    return {
+      stableKey: base.stableKey,
+      parts: base.parts,
+      validation: base.validation,
+      warnings: [],
+      usedIdFallback: false,
+    }
+  }
+
+  if (recordId) {
+    return {
+      stableKey: `id:${recordId}`,
+      parts: base.parts,
+      validation: { ok: true, missing: [] },
+      warnings: [
+        {
+          code: 'stable_key_id_fallback',
+          message: `Stable key fields missing (${base.validation.missing.join(', ')}); using id:${recordId}.`,
+          missing: base.validation.missing,
+        },
+      ],
+      usedIdFallback: true,
+    }
+  }
+
+  return {
+    stableKey: base.stableKey,
+    parts: base.parts,
+    validation: base.validation,
+    warnings: [],
+    usedIdFallback: false,
+  }
+}
