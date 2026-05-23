@@ -67,6 +67,15 @@ import {
   cascadeDeleteFeederData,
   cascadeDeleteSubstationData,
 } from './workspaceLifecycle'
+import {
+  assertLoginAllowedForProfile,
+  AUTH_MESSAGES,
+  buildPublicSignupProfileRow,
+  deriveUserLifecycleStatus,
+  resolveExistingEmailSignupMessage,
+  SIGNUP_MESSAGES,
+  USER_LIFECYCLE_STATUS,
+} from './userLifecycle'
 
 const MASTER_COLLECTION_KEYS = ['divisions', 'feeders', 'batterySets', 'transformers']
 const recentWriteFingerprintByScope = new Map()
@@ -317,10 +326,6 @@ export async function localSignIn(credentials) {
 
   const result = await signInWithEmailAndPassword(firebaseAuth, email, credentials.password)
   await reload(result.user)
-  if (!result.user.emailVerified) {
-    await signOut(firebaseAuth)
-    throw new Error('Email verify kara. Login purvi verification required aahe.')
-  }
 
   const uid = result.user.uid
   const userEmail = String(result.user.email || email).trim().toLowerCase()
@@ -345,14 +350,24 @@ export async function localSignIn(credentials) {
     username: loginUsername,
   })
   profile = await applySubstationAdminSessionRepair(profile)
+
+  const emailVerified = Boolean(result.user.emailVerified)
+  try {
+    assertLoginAllowedForProfile(profile, { emailVerified })
+  } catch (loginBlockError) {
+    await signOut(firebaseAuth)
+    throw loginBlockError
+  }
+
   if (profile?.id) {
-    await supabase
-      .from('profiles')
-      .update({
-        email_verified: true,
-        last_login_at: new Date().toISOString(),
-      })
-      .eq('id', profile.id)
+    const profilePatch = {
+      last_login_at: new Date().toISOString(),
+      email: userEmail,
+    }
+    if (emailVerified) {
+      profilePatch.email_verified = true
+    }
+    await supabase.from('profiles').update(profilePatch).eq('id', profile.id)
   }
   return {
     session: { token: token || 'firebase-session', user: result.user },
@@ -392,11 +407,26 @@ export async function localSignUp(payload) {
 
   await enforceSignupDeletedUserGate(supabase, { email, username })
 
+  const { data: existingProfile, error: existingProfileError } = await getProfileByEmail(email)
+  if (existingProfileError) {
+    throw existingProfileError
+  }
+
+  const { data: existingUsername, error: existingUsernameError } = await getProfileByUsername(username)
+  if (existingUsernameError) {
+    throw existingUsernameError
+  }
+  if (existingUsername?.id && String(existingUsername.id) !== String(existingProfile?.id || '')) {
+    throw new Error(SIGNUP_MESSAGES.USERNAME_TAKEN)
+  }
+
   const signInMethods = await fetchSignInMethodsForEmail(firebaseAuth, email)
   if (Array.isArray(signInMethods) && signInMethods.length > 0) {
-    throw new Error(
-      'Ha email already register aahe. Krupaya Login kara kiwa Forgot Password vapra.',
-    )
+    throw new Error(resolveExistingEmailSignupMessage(existingProfile))
+  }
+
+  if (existingProfile?.id && !isDeletedProfileRow(existingProfile)) {
+    throw new Error(resolveExistingEmailSignupMessage(existingProfile))
   }
 
   let authResult
@@ -404,54 +434,23 @@ export async function localSignUp(payload) {
     authResult = await createUserWithEmailAndPassword(firebaseAuth, email, password)
   } catch (error) {
     if (error?.code === 'auth/email-already-in-use') {
-      throw new Error(
-        'Ha email already register aahe. Krupaya Login kara kiwa Forgot Password vapra.',
-      )
+      throw new Error(resolveExistingEmailSignupMessage(existingProfile))
     }
     throw error
   }
-  const createdAtIso = new Date().toISOString()
 
-  const { data: existingProfile, error: existingProfileError } = await getProfileByEmail(email)
-  if (existingProfileError) {
-    await signOut(firebaseAuth)
-    throw existingProfileError
-  }
-
-  const { data: existingUsername, error: existingUsernameError } = await getProfileByUsername(username)
-  if (existingUsernameError) {
-    await signOut(firebaseAuth)
-    throw existingUsernameError
-  }
-  if (existingUsername?.id && String(existingUsername.id) !== String(existingProfile?.id || '')) {
-    await signOut(firebaseAuth)
-    throw new Error('Ha username already register aahe. Krupaya dusra username vapra.')
-  }
-
-  const signupRole = 'substation_admin'
-  const row = {
+  const row = buildPublicSignupProfileRow({
     email,
     username,
-    full_name: fullName,
-    mobile: phone,
-    role: signupRole,
-    is_active: true,
-    approval_status: 'approved',
-    firebase_uid: authResult.user.uid,
-    auth_user_id: authResult.user.uid,
-    updated_at: createdAtIso,
-  }
+    fullName,
+    phone,
+    firebaseUid: authResult.user.uid,
+    requestedRole,
+  })
 
   let profileSaveResult = existingProfile?.id
     ? await supabase.from('profiles').update(row).eq('id', existingProfile.id).select('*').single()
-    : await supabase
-      .from('profiles')
-      .insert({
-        ...row,
-        created_at: createdAtIso,
-      })
-      .select('*')
-      .single()
+    : await supabase.from('profiles').insert(row).select('*').single()
 
   if (isBigintTypeMismatch(profileSaveResult.error)) {
     logColumnTypeMismatch('profiles.signup(auth_user_id)', profileSaveResult.error, {
@@ -461,14 +460,7 @@ export async function localSignUp(payload) {
     delete fallbackRow.auth_user_id
     profileSaveResult = existingProfile?.id
       ? await supabase.from('profiles').update(fallbackRow).eq('id', existingProfile.id).select('*').single()
-      : await supabase
-        .from('profiles')
-        .insert({
-          ...fallbackRow,
-          created_at: createdAtIso,
-        })
-        .select('*')
-        .single()
+      : await supabase.from('profiles').insert(fallbackRow).select('*').single()
   }
 
   const profileSaveError = profileSaveResult.error
@@ -478,12 +470,21 @@ export async function localSignUp(payload) {
     throw profileSaveError
   }
 
-  await sendEmailVerification(authResult.user)
+  let verificationSent = false
+  try {
+    await sendEmailVerification(authResult.user)
+    verificationSent = true
+  } catch (verificationError) {
+    console.warn('[signup] verification email send uncertain', {
+      message: String(verificationError?.message || verificationError),
+    })
+  }
 
   await signOut(firebaseAuth)
   return {
-    message:
-      'Signup zala. Verification email pathavla aahe. Email verify kelanantarach login karta yeil.',
+    message: verificationSent ? SIGNUP_MESSAGES.SUCCESS_WITH_VERIFY_HINT : SIGNUP_MESSAGES.SUCCESS,
+    lifecycleStatus: USER_LIFECYCLE_STATUS.PENDING_ADMIN_APPROVAL,
+    verificationSent,
   }
 }
 
@@ -733,6 +734,8 @@ export async function localCreateUser(data, actor = null) {
     full_name: fullName,
     role,
     is_active: isActive,
+    approval_status: isActive ? 'approved' : 'inactive',
+    email_verified: false,
     substation_id: profileSubstationId,
     created_by_profile_id: validUuidOrNull(String(actor?.id || '')),
     parent_admin_id:
@@ -808,13 +811,25 @@ export async function localUpdateUser(userId, data, actor = null) {
   }
 
   const patch = {
-    username: data.username,
-    full_name: data.fullName,
-    mobile: data.mobile,
-    role: data.role,
-    is_active: Boolean(data.isActive),
     substation_id: profileSubstationId,
-    module_permissions: { modules: { employees: { delete: Boolean(data.allowDelete) } } },
+  }
+  if (data.username !== undefined) patch.username = data.username
+  if (data.fullName !== undefined) patch.full_name = data.fullName
+  if (data.mobile !== undefined) patch.mobile = data.mobile
+  if (data.role !== undefined) patch.role = data.role
+  if (data.isActive !== undefined) patch.is_active = Boolean(data.isActive)
+  if (data.allowDelete !== undefined) {
+    patch.module_permissions = { modules: { employees: { delete: Boolean(data.allowDelete) } } }
+  }
+  if (data.approvalStatus !== undefined) {
+    patch.approval_status = String(data.approvalStatus || '').trim().toLowerCase()
+  } else if (data.isActive === false) {
+    patch.approval_status = 'inactive'
+  } else if (data.isActive === true && String(existing?.approval_status || '') === 'pending') {
+    patch.approval_status = 'approved'
+  }
+  if (data.emailVerified === true) {
+    patch.email_verified = true
   }
   assertProfileSubstationIdForWrite(patch.substation_id, 'profiles.substation_id')
   logWritePayload('profiles', 'update', {
@@ -902,11 +917,199 @@ export async function localResendVerificationEmail(email) {
     throw new Error('Email required aahe.')
   }
   const user = firebaseAuth.currentUser
-  if (!user || String(user.email || '').trim().toLowerCase() !== normalizedEmail) {
-    throw new Error('Login kelyanantarach resend verification available aahe.')
+  if (user && String(user.email || '').trim().toLowerCase() === normalizedEmail) {
+    await sendEmailVerification(user)
+    return { message: 'Verification email punha pathavla.' }
   }
-  await sendEmailVerification(user)
-  return { message: 'Verification email punha pathavla.' }
+
+  if (isAdminFunctionsEnabled()) {
+    const payload = await invokeAdminFunction('admin-resend-verification', {
+      email: normalizedEmail,
+    })
+    return {
+      message: payload?.message || 'Verification email pathavla (admin).',
+    }
+  }
+
+  await sendPasswordResetEmail(firebaseAuth, normalizedEmail)
+  return {
+    message:
+      'Verification resend requires login. Password reset email pathavla — navi password set karun login kara, kiwa Main Admin la contact kara.',
+  }
+}
+
+export async function localApproveUser(userId, actor = null) {
+  const { data: existing, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', userId)
+    .single()
+  if (error) throw error
+  return localUpdateUser(
+    userId,
+    {
+      fullName: existing.full_name,
+      username: existing.username,
+      mobile: existing.mobile,
+      role: existing.role,
+      isActive: true,
+      approvalStatus: 'approved',
+      emailVerified: true,
+      substationId: existing.substation_id,
+      allowDelete: Boolean(existing?.module_permissions?.modules?.employees?.delete),
+    },
+    actor,
+  )
+}
+
+export async function localRejectUser(userId, actor = null) {
+  const { data: existing, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', userId)
+    .single()
+  if (error) throw error
+  return localUpdateUser(
+    userId,
+    {
+      fullName: existing.full_name,
+      username: existing.username,
+      mobile: existing.mobile,
+      role: existing.role,
+      isActive: false,
+      approvalStatus: 'rejected',
+      substationId: existing.substation_id,
+      allowDelete: Boolean(existing?.module_permissions?.modules?.employees?.delete),
+    },
+    actor,
+  )
+}
+
+export async function localRepairUserProfile(userId, actor = null) {
+  if (!supabase) throw new Error('Supabase not configured.')
+  const { data: profile, error } = await supabase.from('profiles').select('*').eq('id', userId).single()
+  if (error) throw error
+  if (!profile) throw new Error('Profile not found.')
+
+  const substationsForAccess = await localListSubstations({ actor: null })
+  const mappingsForAccess = await localListUserSubstationMappings()
+  const allowedSubstationIds = getAllowedSubstationIdsForUser({
+    profile: actor,
+    substations: substationsForAccess,
+    mappings: mappingsForAccess,
+  })
+  const role = normalizeAccessRole(actor?.role)
+  const targetSubstationId = String(profile?.substation_id || '').trim()
+  if (
+    actor &&
+    role !== 'super_admin' &&
+    targetSubstationId &&
+    (!Array.isArray(allowedSubstationIds) || !allowedSubstationIds.includes(targetSubstationId))
+  ) {
+    throw new Error('Profile repair access denied for selected substation.')
+  }
+
+  const email = String(profile.email || '').trim().toLowerCase()
+  const firebaseUid = String(profile.firebase_uid || profile.auth_user_id || '').trim()
+  const patch = {
+    email,
+    updated_at: new Date().toISOString(),
+  }
+  if (firebaseUid) {
+    patch.firebase_uid = firebaseUid
+    patch.auth_user_id = firebaseUid
+  }
+
+  let repairedProfile = profile
+  if (!firebaseUid && email && firebaseAuth) {
+    const methods = await fetchSignInMethodsForEmail(firebaseAuth, email)
+    if (Array.isArray(methods) && methods.length > 0) {
+      patch.approval_status = profile.approval_status || 'pending'
+      patch.is_active = profile.is_active ?? false
+    }
+  }
+
+  const { data: saved, error: saveError } = await supabase
+    .from('profiles')
+    .update(patch)
+    .eq('id', userId)
+    .select('*')
+    .single()
+  if (saveError) throw saveError
+  repairedProfile = saved
+
+  if (normalizeAccessRole(repairedProfile?.role) === 'substation_admin') {
+    const repair = await repairSubstationAdminProfile(repairedProfile)
+    repairedProfile = repair.profile || repairedProfile
+  }
+
+  const lifecycle = deriveUserLifecycleStatus(repairedProfile)
+  const warnings = []
+  if (!firebaseUid && email) {
+    warnings.push('Firebase UID profile var missing — Main Admin Firebase console madhun link kara.')
+  }
+  if (lifecycle === USER_LIFECYCLE_STATUS.PENDING_ADMIN_APPROVAL) {
+    warnings.push('Account still pending admin approval.')
+  }
+
+  return {
+    profile: repairedProfile,
+    lifecycleStatus: lifecycle,
+    message: warnings.length
+      ? `Profile repaired with notes: ${warnings.join(' ')}`
+      : 'Profile/account linkage repaired.',
+  }
+}
+
+export async function localAdminResendVerification(userId, actor = null) {
+  if (!supabase) throw new Error('Supabase not configured.')
+  const { data: profile, error } = await supabase
+    .from('profiles')
+    .select('id, email, substation_id, role')
+    .eq('id', userId)
+    .single()
+  if (error) throw error
+  const email = String(profile?.email || '').trim().toLowerCase()
+  if (!email) {
+    throw new Error('User email missing on profile.')
+  }
+
+  const substationsForAccess = await localListSubstations({ actor: null })
+  const mappingsForAccess = await localListUserSubstationMappings()
+  const allowedSubstationIds = getAllowedSubstationIdsForUser({
+    profile: actor,
+    substations: substationsForAccess,
+    mappings: mappingsForAccess,
+  })
+  const role = normalizeAccessRole(actor?.role)
+  const targetSubstationId = String(profile?.substation_id || '').trim()
+  if (
+    actor &&
+    role !== 'super_admin' &&
+    targetSubstationId &&
+    (!Array.isArray(allowedSubstationIds) || !allowedSubstationIds.includes(targetSubstationId))
+  ) {
+    throw new Error('Resend verification access denied for selected substation.')
+  }
+
+  if (isAdminFunctionsEnabled()) {
+    const payload = await invokeAdminFunction('admin-resend-verification', {
+      userId,
+      email,
+    })
+    return {
+      message: payload?.message || 'Verification email sent.',
+    }
+  }
+
+  if (!firebaseAuth) {
+    throw new Error('Firebase not configured.')
+  }
+  await sendPasswordResetEmail(firebaseAuth, email)
+  return {
+    message:
+      'Admin verification API not enabled. Password reset email pathavla — user navi password set karu shakto.',
+  }
 }
 
 export async function localTrackVisitor() {

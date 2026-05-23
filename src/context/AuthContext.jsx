@@ -8,6 +8,10 @@ import {
   localDeleteUser,
   localListUsers,
   localRequestPasswordReset,
+  localAdminResendVerification,
+  localApproveUser,
+  localRepairUserProfile,
+  localRejectUser,
   localResendVerificationEmail,
   localResetUserPassword,
   localSignIn,
@@ -66,6 +70,13 @@ import {
   WORKSPACE_STATES,
 } from '../lib/workspaceLifecycle'
 import { normalizeAccessRole, resolveProfileIds } from '../lib/substationAccess'
+import {
+  deriveUserLifecycleStatus,
+  formatAuthError,
+  isAdminApproved,
+  shouldAllowLoginWithoutEmailVerification,
+  SIGNUP_MESSAGES,
+} from '../lib/userLifecycle'
 
 const AuthContext = createContext(null)
 const OFFLINE_LOCAL_SINGLE_USER_SESSION = {
@@ -200,9 +211,19 @@ export function AuthProvider({ children }) {
 
           if (isLocalSqlMode) {
             const payload = await fetchLocalSession()
-            if (payload?.session?.user && !payload.session.user.emailVerified) {
-              await localSignOut()
-              throw new Error('Email verify kelya nantarach dashboard access milel.')
+            if (payload?.session?.user) {
+              const emailVerified = Boolean(payload.session.user.emailVerified)
+              const sessionProfile = payload?.profile || nextProfile
+              if (
+                sessionProfile &&
+                !shouldAllowLoginWithoutEmailVerification(sessionProfile, { emailVerified }) &&
+                !emailVerified
+              ) {
+                await localSignOut()
+                throw new Error(
+                  'Email verification or admin approval is pending. Contact Main Admin.',
+                )
+              }
             }
             nextProfile = payload?.profile || null
           } else if (supabase && userId) {
@@ -559,10 +580,12 @@ export function AuthProvider({ children }) {
       })
 
       if (error) {
-        throw error
+        throw new Error(formatAuthError(error, 'login'))
       }
 
       return null
+    } catch (submitError) {
+      throw new Error(formatAuthError(submitError, 'login'))
     } finally {
       setAuthBusy(false)
     }
@@ -578,10 +601,10 @@ export function AuthProvider({ children }) {
     try {
       if (isLocalSqlMode) {
         const payload = await localSignUp({
-          email,
+          email: String(email || '').trim().toLowerCase(),
           password,
           fullName,
-          username,
+          username: String(username || '').trim().toLowerCase(),
           phone,
           requestedRole,
         })
@@ -592,8 +615,9 @@ export function AuthProvider({ children }) {
         throw new Error(supabaseConfigError)
       }
 
+      const normalizedEmail = String(email || '').trim().toLowerCase()
       const { data, error } = await supabase.auth.signUp({
-        email,
+        email: normalizedEmail,
         password,
         options: {
           emailRedirectTo: getRedirectUrl(),
@@ -605,7 +629,7 @@ export function AuthProvider({ children }) {
       })
 
       if (error) {
-        throw error
+        throw new Error(formatAuthError(error, 'signup'))
       }
 
       if (data.user) {
@@ -614,8 +638,8 @@ export function AuthProvider({ children }) {
           .upsert(
             {
               auth_user_id: data.user.id,
-              email,
-              username: String(username || '').trim().toLowerCase() || email.split('@')[0],
+              email: normalizedEmail,
+              username: String(username || '').trim().toLowerCase() || normalizedEmail.split('@')[0],
               full_name: fullName,
               mobile: phone,
               role: 'substation_user',
@@ -628,11 +652,15 @@ export function AuthProvider({ children }) {
           )
 
         if (profileUpsertError) {
-          throw profileUpsertError
+          console.warn('[signup] profile upsert uncertain', profileUpsertError)
         }
       }
 
-      return data
+      return {
+        message: SIGNUP_MESSAGES.SUCCESS,
+      }
+    } catch (submitError) {
+      throw new Error(formatAuthError(submitError, 'signup'))
     } finally {
       setAuthBusy(false)
     }
@@ -871,6 +899,34 @@ export function AuthProvider({ children }) {
     }
   }, [profile, resetBootstrapState])
 
+  const approveUserByAdmin = useCallback(async (userId) => {
+    if (isLocalSqlMode) {
+      return localApproveUser(userId, profile)
+    }
+    throw new Error('Supabase mode admin approve UI ajun implement kelela nahi.')
+  }, [profile])
+
+  const rejectUserByAdmin = useCallback(async (userId) => {
+    if (isLocalSqlMode) {
+      return localRejectUser(userId, profile)
+    }
+    throw new Error('Supabase mode admin reject UI ajun implement kelela nahi.')
+  }, [profile])
+
+  const repairUserProfileByAdmin = useCallback(async (userId) => {
+    if (isLocalSqlMode) {
+      return localRepairUserProfile(userId, profile)
+    }
+    throw new Error('Supabase mode admin repair UI ajun implement kelela nahi.')
+  }, [profile])
+
+  const resendVerificationByAdmin = useCallback(async (userId) => {
+    if (isLocalSqlMode) {
+      return localAdminResendVerification(userId, profile)
+    }
+    throw new Error('Supabase mode admin resend verification UI ajun implement kelela nahi.')
+  }, [profile])
+
   const role = profile?.role || ''
   const isMainAdmin = isOfflineLocalSingleUserProfile ? false : isGlobalAdminRole(role)
   const isSubstationAdmin = isSubstationAdminRole(role)
@@ -925,7 +981,8 @@ export function AuthProvider({ children }) {
     isMainAdmin,
     isSuperAdmin: isMainAdmin,
     isSubstationAdmin,
-    isApproved: true,
+    isApproved: profile ? isAdminApproved(profile) : false,
+    lifecycleStatus: profile ? deriveUserLifecycleStatus(profile) : '',
     isReadOnlyUser,
     canManageUsers,
     canViewModule: (moduleKey) => canPerformModuleAction(profile, moduleKey, 'view'),
@@ -946,6 +1003,10 @@ export function AuthProvider({ children }) {
     resetUserPasswordByAdmin,
     deleteUserByAdmin,
     deleteMyAccount,
+    approveUserByAdmin,
+    rejectUserByAdmin,
+    repairUserProfileByAdmin,
+    resendVerificationByAdmin,
   }
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

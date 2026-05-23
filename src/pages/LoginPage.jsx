@@ -5,6 +5,7 @@ import { consumeAccountDeletionSuccessMessage } from '../lib/accountDeletion'
 import { isLocalSqlMode, isOfflineLocalSingleUserProfile } from '../lib/runtimeConfig'
 import { supabaseConfigError } from '../lib/supabase'
 import { firebaseConfigError } from '../lib/firebase'
+import { SIGNUP_MESSAGES } from '../lib/userLifecycle'
 import Qt33OffsiteBrand from '../components/ui/Qt33OffsiteBrand'
 import AppIcon from '../components/ui/AppIcon'
 
@@ -119,15 +120,12 @@ export default function LoginPage() {
     }
 
     try {
-      await signUp({
+      const result = await signUp({
         ...signupForm,
         username,
+        email: String(signupForm.email || '').trim().toLowerCase(),
       })
-      setStatus(
-        isLocalSqlMode
-          ? 'Signup request submit zala. Account ready zalyanantar login karta yeil.'
-          : 'Account request create zala. Email verify nantarach dashboard login allow asel.',
-      )
+      setStatus(result?.message || SIGNUP_MESSAGES.SUCCESS)
       setMode('login')
     } catch (submitError) {
       setError(submitError.message)
@@ -334,7 +332,10 @@ export default function LoginPage() {
               {authBusy ? 'Signing in...' : 'Login'}
             </button>
             <div className="callout info-callout">
-              <p>Email verify zalyavarach dashboard access milto.</p>
+              <p>
+                Email verify ani Main Admin approval zalyavarach dashboard access milto.
+                Admin approve kele tar email verify na asla tari login shakya.
+              </p>
             </div>
 
             <div>
@@ -440,7 +441,8 @@ export default function LoginPage() {
             <div className="callout info-callout">
               <p>
                 Public signup madhye fakta Substation Admin role allowed aahe.
-                Account ready zalyanantar login access milel.
+                Account request submit zalyanantar Main Admin approval lagel.
+                Verification email na milalyas spam folder check kara kiwa Main Admin la contact kara.
               </p>
             </div>
           </form>

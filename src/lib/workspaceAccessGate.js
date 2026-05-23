@@ -5,7 +5,10 @@ import {
 } from './substationAccess.js'
 
 export const LOGIN_MESSAGES = {
-  PENDING: 'Your account is pending approval.',
+  PENDING:
+    'Admin approval pending. Your account request was submitted — contact Main Admin.',
+  PENDING_VERIFICATION:
+    'Email verification pending. Check inbox/spam or ask Main Admin to approve or resend verification.',
   DISABLED: 'Your account has been disabled by admin.',
   SUBSTATION_DISABLED: 'Your substation access is disabled. Contact admin.',
   NO_SUBSTATION_ASSIGNED: 'No substation assigned to your account. Contact admin.',

@@ -160,6 +160,36 @@ export async function updateFirebaseUserPassword(localId: string, password: stri
   }
 }
 
+export async function sendFirebaseEmailVerificationOob(localId: string) {
+  const uid = String(localId || '').trim()
+  if (!uid) {
+    throw new Error('Target Firebase UID missing.')
+  }
+
+  const { accessToken, projectId } = await getFirebaseAdminAccessToken()
+  const response = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/projects/${projectId}/accounts:sendOobCode`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        localId: uid,
+        requestType: 'VERIFY_EMAIL',
+      }),
+    },
+  )
+
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}))
+    const message =
+      payload?.error?.message || `Firebase verification email failed (${response.status}).`
+    throw new Error(message)
+  }
+}
+
 export async function deleteFirebaseUserByUid(localId: string) {
   const uid = String(localId || '').trim()
   if (!uid) {

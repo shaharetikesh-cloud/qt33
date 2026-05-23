@@ -41,6 +41,11 @@ import {
   getUserMobileDisplay,
   getUserUsernameDisplay,
 } from '../lib/userDisplay'
+import {
+  deriveUserLifecycleStatus,
+  getLifecycleStatusLabel,
+  USER_LIFECYCLE_STATUS,
+} from '../lib/userLifecycle'
 
 const defaultFilters = {
   search: '',
@@ -96,6 +101,10 @@ export default function UsersPage() {
     createUserByAdmin,
     updateUserByAdmin,
     resetUserPasswordByAdmin,
+    approveUserByAdmin,
+    rejectUserByAdmin,
+    repairUserProfileByAdmin,
+    resendVerificationByAdmin,
     refreshProfile,
     loading: authBootstrapLoading,
     workspaceReady,
@@ -486,6 +495,70 @@ export default function UsersPage() {
       setStatus(updatedUser.is_active ? 'User enable zala.' : 'User disable zala.')
     } catch (updateError) {
       setError(updateError.message)
+    }
+  }
+
+  async function handleApproveUser(user) {
+    setError('')
+    setStatus('')
+    try {
+      const updatedUser = await approveUserByAdmin(user.id)
+      startTransition(() => {
+        setUsers((current) =>
+          current.map((item) => (item.id === updatedUser.id ? updatedUser : item)),
+        )
+      })
+      setStatus('User approved. Login access enabled (email verify optional after approval).')
+    } catch (approveError) {
+      setError(formatUserManagementError(approveError))
+    }
+  }
+
+  async function handleRejectUser(user) {
+    if (!window.confirm(`Reject pending account for ${user.email || user.username}?`)) {
+      return
+    }
+    setError('')
+    setStatus('')
+    try {
+      const updatedUser = await rejectUserByAdmin(user.id)
+      startTransition(() => {
+        setUsers((current) =>
+          current.map((item) => (item.id === updatedUser.id ? updatedUser : item)),
+        )
+      })
+      setStatus('User request rejected.')
+    } catch (rejectError) {
+      setError(formatUserManagementError(rejectError))
+    }
+  }
+
+  async function handleResendVerification(user) {
+    setError('')
+    setStatus('')
+    try {
+      const payload = await resendVerificationByAdmin(user.id)
+      setStatus(payload?.message || 'Verification email sent.')
+    } catch (resendError) {
+      setError(formatUserManagementError(resendError))
+    }
+  }
+
+  async function handleRepairProfile(user) {
+    setError('')
+    setStatus('')
+    try {
+      const payload = await repairUserProfileByAdmin(user.id)
+      if (payload?.profile) {
+        startTransition(() => {
+          setUsers((current) =>
+            current.map((item) => (item.id === payload.profile.id ? payload.profile : item)),
+          )
+        })
+      }
+      setStatus(payload?.message || 'Profile repaired.')
+    } catch (repairError) {
+      setError(formatUserManagementError(repairError))
     }
   }
 
@@ -1048,7 +1121,10 @@ export default function UsersPage() {
                     <th>Mobile</th>
                     <th>Role</th>
                     <th>Substation</th>
-                    <th>Status</th>
+                    <th>Email verified</th>
+                    <th>Admin approval</th>
+                    <th>Lifecycle</th>
+                    <th>Active</th>
                     <th>Created By</th>
                     <th>Created Date</th>
                     <th>RT Status</th>
@@ -1064,7 +1140,10 @@ export default function UsersPage() {
                       <td>{getUserMobileDisplay(user)}</td>
                       <td>{getRoleLabel(user.role)}</td>
                       <td>{getSubstationDisplayName(user, substationNameById)}</td>
-                      <td>{user.is_active ? 'Active' : 'Inactive'}</td>
+                      <td>{user.email_verified ? 'Yes' : 'No'}</td>
+                      <td>{user.approval_status || '-'}</td>
+                      <td>{getLifecycleStatusLabel(deriveUserLifecycleStatus(user))}</td>
+                      <td>{user.is_active ? 'Yes' : 'No'}</td>
                       <td>{user.created_by_name || user.created_by || '-'}</td>
                       <td>{user.created_at || '-'}</td>
                       <td>
@@ -1077,6 +1156,40 @@ export default function UsersPage() {
                       </td>
                       <td>
                         <div className="table-actions">
+                          {deriveUserLifecycleStatus(user) ===
+                          USER_LIFECYCLE_STATUS.PENDING_ADMIN_APPROVAL ? (
+                            <button
+                              type="button"
+                              className="ghost-light-button small-button"
+                              onClick={() => void handleApproveUser(user)}
+                            >
+                              Approve
+                            </button>
+                          ) : null}
+                          {deriveUserLifecycleStatus(user) ===
+                          USER_LIFECYCLE_STATUS.PENDING_ADMIN_APPROVAL ? (
+                            <button
+                              type="button"
+                              className="ghost-light-button small-button"
+                              onClick={() => void handleRejectUser(user)}
+                            >
+                              Reject
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            className="ghost-light-button small-button"
+                            onClick={() => void handleResendVerification(user)}
+                          >
+                            Resend verify
+                          </button>
+                          <button
+                            type="button"
+                            className="ghost-light-button small-button"
+                            onClick={() => void handleRepairProfile(user)}
+                          >
+                            Repair
+                          </button>
                           <button
                             type="button"
                             className="ghost-light-button small-button"
@@ -1111,7 +1224,7 @@ export default function UsersPage() {
                   ))}
                   {!users.length ? (
                     <tr>
-                      <td colSpan={11}>No users found for current filters.</td>
+                      <td colSpan={14}>No users found for current filters.</td>
                     </tr>
                   ) : null}
                 </tbody>
