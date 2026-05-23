@@ -16,6 +16,11 @@ test('auth bootstrap timeout is handled by protected route, not by mutating auth
     /setBootstrapTimedOut\(true\)/,
     'ProtectedRoute should own the visible bootstrap timeout and recovery panel.',
   )
+  assert.match(
+    authContext,
+    /const authBootstrapLoading\s*=[\s\S]*\n\s*const value\s*=\s*\{[\s\S]*\n\s*authBootstrapLoading,/,
+    'AuthContext must expose authBootstrapLoading to ProtectedRoute.',
+  )
   assert.doesNotMatch(
     authContext,
     /setTimeout\(\(\)\s*=>\s*\{[\s\S]*setProfileLoading\(false\)[\s\S]*setWorkspaceBootstrapLoading\(false\)[\s\S]*setProfileValidationReady\(true\)[\s\S]*\},\s*9000\)/,

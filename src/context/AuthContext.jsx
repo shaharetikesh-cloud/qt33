@@ -869,6 +869,7 @@ export function AuthProvider({ children }) {
     profile,
     loading: authLoading,
     authLoading,
+    authBootstrapLoading,
     profileLoading,
     workspaceBootstrapLoading,
     workspaceReady,
