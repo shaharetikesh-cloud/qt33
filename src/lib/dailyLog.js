@@ -1,5 +1,6 @@
 import { compareByDate, formatDate, getDayName } from './dateUtils'
 import {
+  resolveDlrManualRows,
   resolveDlrModuleName,
   resolveDlrOperationalDate,
   resolveDlrSubstationId,
@@ -2222,7 +2223,7 @@ export function findCarryForwardSnapshot(records, substationId, operationalDate,
   const batteryVoltages = []
   const transformerTaps = []
   const transformerTemperatures = []
-  const originalRows = preferredRecord?.payload?.manualRows || preferredRecord?.payload?.rows || []
+  const originalRows = resolveDlrManualRows(preferredRecord || {})
   const rows = remapRowFeederReadingsForCurrentConfig(
     originalRows,
     preferredRecord,
@@ -2305,9 +2306,13 @@ export function createDailyLogFormState({
   )
   const rows = DAILY_LOG_HOURS.map((hour) => createEmptyRow(config, hour))
 
-  const originalStoredRows =
-    existingRecord?.payload?.manualRows ||
-    stripDerivedRows(existingRecord?.payload?.rows || [], config)
+  const resolvedStoredRows = resolveDlrManualRows(existingRecord || {})
+  const usesExplicitManualRows =
+    Array.isArray(existingRecord?.manualRows) ||
+    Array.isArray(existingRecord?.payload?.manualRows)
+  const originalStoredRows = usesExplicitManualRows
+    ? resolvedStoredRows
+    : stripDerivedRows(resolvedStoredRows, config)
   const storedRows = remapRowFeederReadingsForCurrentConfig(
     originalStoredRows,
     existingRecord,
@@ -2812,10 +2817,11 @@ export function getDailyLogDerivedSummaries(record, feeders = []) {
 
   return deriveDailyLogState(
     {
-      rows: record?.payload?.manualRows || record?.payload?.rows || [],
-      interruptions: record?.payload?.interruptions || [],
-      meterChangeEvents: record?.payload?.meterChangeEvents || [],
-      dayStatus: record?.payload?.dayStatus || 'draft',
+      rows: resolveDlrManualRows(record || {}),
+      interruptions: record?.payload?.interruptions || record?.interruptions || [],
+      meterChangeEvents:
+        record?.payload?.meterChangeEvents || record?.meterChangeEvents || [],
+      dayStatus: record?.payload?.dayStatus || record?.dayStatus || 'draft',
     },
     config,
   ).derivedSummaries
@@ -2837,10 +2843,11 @@ export function buildDailyLogReportData({
   })
   const derivedState = deriveDailyLogState(
     {
-      rows: record?.payload?.manualRows || record?.payload?.rows || [],
-      interruptions: record?.payload?.interruptions || [],
-      meterChangeEvents: record?.payload?.meterChangeEvents || [],
-      dayStatus: record?.payload?.dayStatus || 'draft',
+      rows: resolveDlrManualRows(record || {}),
+      interruptions: record?.payload?.interruptions || record?.interruptions || [],
+      meterChangeEvents:
+        record?.payload?.meterChangeEvents || record?.meterChangeEvents || [],
+      dayStatus: record?.payload?.dayStatus || record?.dayStatus || 'draft',
     },
     config,
   )

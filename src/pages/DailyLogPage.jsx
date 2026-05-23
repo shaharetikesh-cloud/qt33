@@ -32,6 +32,8 @@ import {
   setDailyLogKpiVisible,
 } from '../lib/uiPreferences'
 import {
+  logDailyLogLoadDraftDebug,
+  resolveDlrManualRows,
   resolveDlrOperationalDate,
   resolveDlrSubstationId,
 } from '../lib/dlrRecordNormalize'
@@ -270,6 +272,12 @@ export default function DailyLogPage() {
                 resolveDlrSubstationId(record) === nextSubstationId &&
                 resolveDlrOperationalDate(record) === nextOperationalDate,
             ) || null
+
+    logDailyLogLoadDraftDebug({
+      selectedDate: nextOperationalDate,
+      existingRecord,
+      resolvedManualRows: resolveDlrManualRows(existingRecord || {}),
+    })
 
     const nextForm = createDailyLogFormState({
       substationId: nextSubstationId,

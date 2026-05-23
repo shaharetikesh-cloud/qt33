@@ -1,4 +1,4 @@
-import { normalizeDateKey } from './importStableKeys'
+import { normalizeDateKey } from './importStableKeys.js'
 
 function toId(value) {
   return String(value || '').trim()
@@ -30,7 +30,14 @@ export function resolveDlrModuleName(record = {}) {
     return explicit
   }
 
-  if (Array.isArray(payload?.rows) || Array.isArray(payload?.manualRows)) {
+  if (
+    Array.isArray(record?.manualRows) ||
+    Array.isArray(record?.rows) ||
+    Array.isArray(record?.hourlyRows) ||
+    Array.isArray(payload?.rows) ||
+    Array.isArray(payload?.manualRows) ||
+    Array.isArray(payload?.hourlyRows)
+  ) {
     return 'daily_log'
   }
   if (payload?.faultType || payload?.fault_time || payload?.faultTime) {
@@ -64,6 +71,40 @@ export function resolveDlrOperationalDate(record = {}) {
     ''
 
   return normalizeDateKey(raw) || toId(raw)
+}
+
+/**
+ * Resolve hourly grid rows from flattened local records or nested payload.
+ * Order: top-level manualRows/rows, then payload, then hourlyRows aliases.
+ */
+export function resolveDlrManualRows(record = {}) {
+  if (!record || typeof record !== 'object') {
+    return []
+  }
+  const payload =
+    record.payload && typeof record.payload === 'object' && !Array.isArray(record.payload)
+      ? record.payload
+      : {}
+
+  if (Array.isArray(record.manualRows)) {
+    return record.manualRows
+  }
+  if (Array.isArray(record.rows)) {
+    return record.rows
+  }
+  if (Array.isArray(payload.manualRows)) {
+    return payload.manualRows
+  }
+  if (Array.isArray(payload.rows)) {
+    return payload.rows
+  }
+  if (Array.isArray(payload.hourlyRows)) {
+    return payload.hourlyRows
+  }
+  if (Array.isArray(record.hourlyRows)) {
+    return record.hourlyRows
+  }
+  return []
 }
 
 export function resolveDlrSubstationId(record = {}, { substations = [], fallbackSubstationIds = [] } = {}) {
@@ -187,6 +228,28 @@ export function normalizeDlrRecordForList(
     substationId: substationId || record.substationId || '',
     substation_id: substationId || record.substation_id || '',
   }
+}
+
+export function logDailyLogLoadDraftDebug({
+  selectedDate = '',
+  existingRecord = null,
+  resolvedManualRows = [],
+} = {}) {
+  if (!import.meta.env?.DEV) {
+    return
+  }
+
+  console.info('[daily-log:load-draft-debug]', {
+    selectedDate,
+    foundRecordId: existingRecord?.id || '',
+    topLevelManualRows: Array.isArray(existingRecord?.manualRows)
+      ? existingRecord.manualRows.length
+      : 0,
+    payloadManualRows: Array.isArray(existingRecord?.payload?.manualRows)
+      ? existingRecord.payload.manualRows.length
+      : 0,
+    resolvedManualRows: Array.isArray(resolvedManualRows) ? resolvedManualRows.length : 0,
+  })
 }
 
 export function logDailyLogListDebug({
