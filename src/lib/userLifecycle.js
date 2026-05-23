@@ -126,6 +126,31 @@ export function deriveUserLifecycleStatus(profile = {}, { emailVerified = null }
   return USER_LIFECYCLE_STATUS.ACTIVE
 }
 
+/** Admin Users table — not used for login gates. */
+export const ADMIN_LIFECYCLE_DISPLAY = {
+  APPROVED_EMAIL_UNVERIFIED: 'Approved — email not verified (login allowed)',
+}
+
+/**
+ * Friendly lifecycle label for Main Admin user list.
+ * Approved + active + unverified is not shown as blocking "Pending verification".
+ */
+export function getAdminUserLifecycleDisplayLabel(profile = {}) {
+  if (isAdminApproved(profile) && !isEmailVerifiedForProfile(profile)) {
+    return ADMIN_LIFECYCLE_DISPLAY.APPROVED_EMAIL_UNVERIFIED
+  }
+
+  const status = deriveUserLifecycleStatus(profile)
+  if (
+    status === USER_LIFECYCLE_STATUS.PENDING_VERIFICATION &&
+    shouldAllowLoginWithoutEmailVerification(profile)
+  ) {
+    return ADMIN_LIFECYCLE_DISPLAY.APPROVED_EMAIL_UNVERIFIED
+  }
+
+  return getLifecycleStatusLabel(status)
+}
+
 export function getLifecycleStatusLabel(status) {
   switch (status) {
     case USER_LIFECYCLE_STATUS.PENDING_VERIFICATION:

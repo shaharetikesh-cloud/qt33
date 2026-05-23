@@ -43,9 +43,14 @@ import {
 } from '../lib/userDisplay'
 import {
   deriveUserLifecycleStatus,
-  getLifecycleStatusLabel,
+  getAdminUserLifecycleDisplayLabel,
   USER_LIFECYCLE_STATUS,
 } from '../lib/userLifecycle'
+
+const RESEND_VERIFY_TOOLTIP =
+  'Sends email verification link. Approved users can still login if admin-bypass is enabled.'
+const REPAIR_PROFILE_TOOLTIP =
+  'Repairs email normalization and Firebase/Auth profile link.'
 
 const defaultFilters = {
   search: '',
@@ -1106,6 +1111,9 @@ export default function UsersPage() {
             Total {pagination.total} users
           </p>
         </div>
+        <p className="muted-copy" style={{ marginTop: '0.5rem' }}>
+          {RESEND_VERIFY_TOOLTIP} Repair: {REPAIR_PROFILE_TOOLTIP}
+        </p>
 
         {loading ? <p className="muted-copy">Users load hot aahet...</p> : null}
 
@@ -1142,7 +1150,9 @@ export default function UsersPage() {
                       <td>{getSubstationDisplayName(user, substationNameById)}</td>
                       <td>{user.email_verified ? 'Yes' : 'No'}</td>
                       <td>{user.approval_status || '-'}</td>
-                      <td>{getLifecycleStatusLabel(deriveUserLifecycleStatus(user))}</td>
+                      <td title={getAdminUserLifecycleDisplayLabel(user)}>
+                        {getAdminUserLifecycleDisplayLabel(user)}
+                      </td>
                       <td>{user.is_active ? 'Yes' : 'No'}</td>
                       <td>{user.created_by_name || user.created_by || '-'}</td>
                       <td>{user.created_at || '-'}</td>
@@ -1179,6 +1189,8 @@ export default function UsersPage() {
                           <button
                             type="button"
                             className="ghost-light-button small-button"
+                            title={RESEND_VERIFY_TOOLTIP}
+                            aria-label={`Resend verification. ${RESEND_VERIFY_TOOLTIP}`}
                             onClick={() => void handleResendVerification(user)}
                           >
                             Resend verify
@@ -1186,6 +1198,8 @@ export default function UsersPage() {
                           <button
                             type="button"
                             className="ghost-light-button small-button"
+                            title={REPAIR_PROFILE_TOOLTIP}
+                            aria-label={`Repair profile. ${REPAIR_PROFILE_TOOLTIP}`}
                             onClick={() => void handleRepairProfile(user)}
                           >
                             Repair

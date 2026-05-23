@@ -7,6 +7,7 @@ import {
   assertLoginAllowedForProfile,
   buildPublicSignupProfileRow,
   deriveUserLifecycleStatus,
+  getAdminUserLifecycleDisplayLabel,
   isAdminApproved,
   resolveExistingEmailSignupMessage,
   resolveLoginBlockMessage,
@@ -46,6 +47,17 @@ test('unverified unapproved user cannot pass login gate', () => {
   }
   assert.equal(resolveLoginBlockMessage(profile), AUTH_MESSAGES.PENDING_ADMIN_APPROVAL)
   assert.throws(() => assertLoginAllowedForProfile(profile, { emailVerified: false }))
+})
+
+test('admin display label for approved unverified user is not blocking pending verification', () => {
+  const profile = {
+    approval_status: 'approved',
+    is_active: true,
+    email_verified: false,
+  }
+  const label = getAdminUserLifecycleDisplayLabel(profile)
+  assert.match(label, /Approved.*email not verified/i)
+  assert.doesNotMatch(label, /Pending verification/i)
 })
 
 test('admin-approved user may login without email verification', () => {
