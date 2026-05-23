@@ -182,11 +182,15 @@ function getDurationBetweenTimes(fromTime, toTime) {
   const fromMinutes = parseTwentyFourHourTime(fromTime)
   const toMinutes = parseTwentyFourHourTime(toTime, { allowTwentyFour: true })
 
-  if (fromMinutes === null || toMinutes === null || toMinutes < fromMinutes) {
+  if (fromMinutes === null || toMinutes === null) {
     return null
   }
 
-  return toMinutes - fromMinutes
+  if (toMinutes >= fromMinutes) {
+    return toMinutes - fromMinutes
+  }
+
+  return 24 * 60 - fromMinutes + toMinutes
 }
 
 function buildDailyLogFingerprint(records = []) {
@@ -743,7 +747,7 @@ export default function DailyLogPage() {
     }
 
     if (durationMinutes === null) {
-      setError('Interruption time 24-hour HH:MM format madhye valid hava ani To Time ha From Time nantar hava.')
+      setError('Interruption time 24-hour HH:MM format madhye valid hava (midnight cross allowed).')
       return
     }
 

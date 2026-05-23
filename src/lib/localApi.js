@@ -67,6 +67,7 @@ import {
   cascadeDeleteFeederData,
   cascadeDeleteSubstationData,
 } from './workspaceLifecycle'
+import { resolveDlrRecordForDuplicateSafeSave } from './dlrRecordNormalize.js'
 import {
   assertLoginAllowedForProfile,
   AUTH_MESSAGES,
@@ -1489,7 +1490,9 @@ export async function localListDlrRecords(filters = {}) {
 }
 
 export async function localSaveDlrRecord(data) {
-  return localSaveByScope('dlr-records', data)
+  const existingRecords = await localListDlrRecords()
+  const { record: resolvedRecord } = resolveDlrRecordForDuplicateSafeSave(data, existingRecords)
+  return localSaveByScope('dlr-records', resolvedRecord)
 }
 
 export async function localDeleteDlrRecord(recordId) {

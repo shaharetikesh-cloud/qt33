@@ -19,6 +19,7 @@ export default function SyncMonitorPage() {
   const [rows, setRows] = useState([])
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
+  const conflictRows = rows.filter((row) => row.sync_status === 'conflict')
 
   useEffect(() => {
     return subscribeSyncState((state) => {
@@ -51,8 +52,12 @@ export default function SyncMonitorPage() {
         await runForceSyncNow()
         setNote('Force sync completed.')
       } else if (action === 'retry') {
-        const changed = await retryOutboxStatuses(['failed', 'conflict', 'auth_error'])
-        setNote(`Retry queued (failed/conflict/auth): ${changed}`)
+        const changed = await retryOutboxStatuses(['failed', 'auth_error'])
+        setNote(
+          changed > 0
+            ? `Retry queued for failed/auth rows: ${changed}. Conflicts were not requeued — resolve them manually first.`
+            : 'No failed/auth rows to retry. Conflicts need manual review before sync can continue.',
+        )
       }
       await refreshDiagnostics()
     } catch (error) {
@@ -93,6 +98,13 @@ export default function SyncMonitorPage() {
             <strong>{syncState.realtimeConnected ? 'Connected' : 'Disconnected'}</strong>
           </article>
         </div>
+        {syncState.conflicts > 0 ? (
+          <p className="muted-copy workspace-sync-conflict-banner">
+            {syncState.conflicts} conflict{syncState.conflicts === 1 ? '' : 's'} block automatic
+            merge. Cloud pull will not overwrite conflicted local rows until resolved. Review the
+            rows below (scope + record id), fix data on one side, then clear the conflict manually.
+          </p>
+        ) : null}
         <div className="inline-actions">
           <button
             type="button"
@@ -108,7 +120,7 @@ export default function SyncMonitorPage() {
             onClick={() => void runAction('retry')}
             disabled={busy}
           >
-            Retry failed/conflict/auth
+            Retry failed/auth only
           </button>
           <button
             type="button"
@@ -121,6 +133,41 @@ export default function SyncMonitorPage() {
         </div>
         {note ? <p className="muted-copy">{note}</p> : null}
       </section>
+
+      {conflictRows.length ? (
+        <section className="content-card">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">Needs action</p>
+              <h2>Sync conflicts ({conflictRows.length})</h2>
+            </div>
+          </div>
+          <div className="table-shell">
+            <table className="simple-table">
+              <thead>
+                <tr>
+                  <th>Scope</th>
+                  <th>Record ID</th>
+                  <th>Device</th>
+                  <th>Updated</th>
+                  <th>Error</th>
+                </tr>
+              </thead>
+              <tbody>
+                {conflictRows.map((row) => (
+                  <tr key={`conflict-${row.queue_id}`}>
+                    <td>{row.entity_type || row.scope || '-'}</td>
+                    <td>{row.id || '-'}</td>
+                    <td>{row.device_id || '-'}</td>
+                    <td>{row.updated_at || '-'}</td>
+                    <td>{row.last_error || 'Conflict: newer server write on overlapping fields.'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
 
       <section className="content-card">
         <div className="section-heading">

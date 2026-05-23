@@ -2412,7 +2412,9 @@ export function deriveDailyLogState(form, config) {
     form?.operationalDate || '',
   ).map((interruption, index) => {
       const durationMinutes =
-        calculateDurationMinutes(interruption.from_time, interruption.to_time) ?? 0
+        calculateDurationMinutes(interruption.from_time, interruption.to_time, {
+          allowMidnightCross: true,
+        }) ?? 0
 
       return {
         ...interruption,

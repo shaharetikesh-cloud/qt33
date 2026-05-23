@@ -132,8 +132,15 @@ export function sortInterruptionEntries(entries = [], operationalDate = '') {
 export function getDurationBetweenTimes(
   fromTime,
   toTime,
-  { allowTwentyFourEnd = false } = {},
+  { allowTwentyFourEnd = false, allowMidnightCross = false } = {},
 ) {
+  if (allowMidnightCross) {
+    return calculateDurationMinutes(fromTime, toTime, {
+      allowTwentyFourEnd: allowTwentyFourEnd || true,
+      allowMidnightCross: true,
+    })
+  }
+
   const fromMinutes = parseTwentyFourHourTime(fromTime)
   const toMinutes = parseTwentyFourHourTime(toTime, {
     allowTwentyFour: allowTwentyFourEnd,
@@ -189,6 +196,7 @@ export function resolveTimeRange(payload = {}) {
     fromTime && toTime
       ? getDurationBetweenTimes(fromTime, toTime, {
           allowTwentyFourEnd: true,
+          allowMidnightCross: true,
         })
       : null
   const durationMinutes = savedDurationMinutes ?? computedDurationMinutes

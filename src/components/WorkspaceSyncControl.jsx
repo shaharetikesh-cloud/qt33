@@ -154,6 +154,14 @@ export default function WorkspaceSyncControl({
             ) : null}
           </dl>
 
+          {presentation.showConflictHint ? (
+            <p className="workspace-sync-popover-note workspace-sync-popover-note--warn">
+              {presentation.conflictCount} sync conflict
+              {presentation.conflictCount === 1 ? '' : 's'} need manual review. Open Sync Monitor,
+              compare local vs server changes, and resolve before retrying. Retry does not clear
+              conflicts automatically.
+            </p>
+          ) : null}
           {loginHint ? <p className="workspace-sync-popover-note workspace-sync-popover-note--warn">{loginHint}</p> : null}
           {setupHint && !loginHint ? (
             <p className="workspace-sync-popover-note">{setupHint}</p>

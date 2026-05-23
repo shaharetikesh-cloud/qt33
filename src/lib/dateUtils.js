@@ -127,14 +127,35 @@ export function formatIsoDate(value) {
   return `${year}-${month}-${day}`
 }
 
-export function getDayName(isoDate) {
-  if (!isoDate) {
-    return ''
+/** Parse YYYY-MM-DD in local calendar (avoids UTC day shift from `new Date(isoDate)`). */
+export function parseIsoDateLocal(isoDate) {
+  const match = String(isoDate || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/)
+
+  if (!match) {
+    return null
   }
 
-  const date = new Date(isoDate)
+  const year = Number(match[1])
+  const monthIndex = Number(match[2]) - 1
+  const day = Number(match[3])
+  const date = new Date(year, monthIndex, day)
 
-  if (Number.isNaN(date.getTime())) {
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.getFullYear() !== year ||
+    date.getMonth() !== monthIndex ||
+    date.getDate() !== day
+  ) {
+    return null
+  }
+
+  return date
+}
+
+export function getDayName(isoDate) {
+  const date = parseIsoDateLocal(isoDate)
+
+  if (!date) {
     return ''
   }
 
@@ -142,20 +163,14 @@ export function getDayName(isoDate) {
 }
 
 export function getWeekLabel(isoDate) {
-  if (!isoDate) {
+  const date = parseIsoDateLocal(isoDate)
+
+  if (!date) {
     return ''
   }
 
-  const date = new Date(isoDate)
-
-  if (Number.isNaN(date.getTime())) {
-    return ''
-  }
-
-  const start = new Date(date)
-  start.setDate(date.getDate() - date.getDay())
-  const end = new Date(start)
-  end.setDate(start.getDate() + 6)
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate() - date.getDay())
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6)
 
   return `${formatDate(start)} to ${formatDate(end)}`
 }

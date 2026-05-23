@@ -3,9 +3,12 @@ import assert from 'node:assert/strict'
 import {
   calculateDurationMinutes,
   formatMinutesToHHMM,
+  getDurationBetweenTimes,
   isValidNumericEntry,
+  resolveTimeRange,
   sortInterruptionEntries,
 } from '../src/lib/timeRange.js'
+import { getDayName, getWeekLabel, parseIsoDateLocal } from '../src/lib/dateUtils.js'
 
 test('duration helpers format interruption minutes consistently', () => {
   assert.equal(calculateDurationMinutes('05:10', '06:00'), 50)
@@ -15,7 +18,9 @@ test('duration helpers format interruption minutes consistently', () => {
   assert.equal(calculateDurationMinutes('01:00', '01:30'), 30)
   assert.equal(formatMinutesToHHMM(30), '00:30')
   assert.equal(calculateDurationMinutes('22:30', '00:15', { allowMidnightCross: true }), 105)
+  assert.equal(calculateDurationMinutes('22:00', '02:00', { allowMidnightCross: true }), 240)
   assert.equal(formatMinutesToHHMM(105), '01:45')
+  assert.equal(formatMinutesToHHMM(240), '04:00')
   assert.equal(formatMinutesToHHMM(83), '01:23')
 })
 
@@ -25,6 +30,31 @@ test('isValidNumericEntry ignores blank values that would become zero', () => {
   assert.equal(isValidNumericEntry(undefined), false)
   assert.equal(isValidNumericEntry(0), true)
   assert.equal(isValidNumericEntry('12.5'), true)
+})
+
+test('getDurationBetweenTimes supports midnight cross for faults and maintenance', () => {
+  assert.equal(
+    getDurationBetweenTimes('22:00', '02:00', { allowMidnightCross: true }),
+    240,
+  )
+})
+
+test('resolveTimeRange computes midnight-cross duration', () => {
+  const range = resolveTimeRange({
+    fromTime: '22:00',
+    toTime: '02:00',
+  })
+  assert.equal(range.durationMinutes, 240)
+})
+
+test('parseIsoDateLocal and getDayName avoid UTC day shift', () => {
+  const date = parseIsoDateLocal('2026-05-18')
+  assert.ok(date)
+  assert.equal(date.getFullYear(), 2026)
+  assert.equal(date.getMonth(), 4)
+  assert.equal(date.getDate(), 18)
+  assert.equal(getDayName('2026-05-18'), 'Monday')
+  assert.match(getWeekLabel('2026-05-18'), /to/)
 })
 
 test('sortInterruptionEntries orders by start time with stable tie-breakers', () => {

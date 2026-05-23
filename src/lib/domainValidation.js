@@ -1,5 +1,6 @@
 import { DAILY_LOG_HOURS, DAILY_LOG_EVENT_TYPES } from './dailyLog'
 import {
+  calculateDurationMinutes,
   getDurationBetweenTimes,
   parseTwentyFourHourTime,
 } from './timeRange'
@@ -58,8 +59,10 @@ export function validateDailyLogInput(form) {
       `Interruption ${index + 1}: event type valid hava.`,
     )
     ensure(
-      toMinutes >= fromMinutes,
-      `Interruption ${index + 1}: to time from time peksha kami nasava.`,
+      calculateDurationMinutes(interruption.from_time, interruption.to_time, {
+        allowMidnightCross: true,
+      }) !== null,
+      `Interruption ${index + 1}: to time valid range hava (midnight cross allowed).`,
     )
   })
 
@@ -128,8 +131,8 @@ export function validateFaultInput(form) {
     'Fault to time HH:MM 24-hour format madhye hava.',
   )
   ensure(
-    getDurationBetweenTimes(fromTime, toTime) !== null,
-    'Fault time range valid hava. To time ha from time nantar hava.',
+    getDurationBetweenTimes(fromTime, toTime, { allowMidnightCross: true }) !== null,
+    'Fault time range valid hava (midnight cross allowed).',
   )
   ensure(text(form.feederId), 'Fault feeder required aahe.')
   ensure(text(form.faultType), 'Fault type required aahe.')
@@ -154,8 +157,8 @@ export function validateMaintenanceInput(form) {
     'Maintenance to time HH:MM 24-hour format madhye hava.',
   )
   ensure(
-    getDurationBetweenTimes(fromTime, toTime) !== null,
-    'Maintenance time range valid hava. To time ha from time nantar hava.',
+    getDurationBetweenTimes(fromTime, toTime, { allowMidnightCross: true }) !== null,
+    'Maintenance time range valid hava (midnight cross allowed).',
   )
   ensure(text(form.feederId), 'Maintenance feeder select kara.')
   ensure(text(form.maintenanceType), 'Maintenance type required aahe.')

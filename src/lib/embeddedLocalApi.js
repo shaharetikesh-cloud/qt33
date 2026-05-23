@@ -2413,10 +2413,20 @@ export async function embeddedApiRequest(path, options = {}) {
       throw new Error('Module ani substation required aahet.')
     }
 
-    const existing = record.id ? database.dlr_records.find((item) => item.id === record.id) : null
+    let existing = record.id ? database.dlr_records.find((item) => item.id === record.id) : null
 
     if (record.id && !existing) {
       throw new Error('DLR record sapadla nahi.')
+    }
+
+    if (!existing && moduleName === 'daily_log' && substationId && operationalDate) {
+      existing =
+        database.dlr_records.find(
+          (item) =>
+            item.substation_id === substationId &&
+            item.module_name === moduleName &&
+            item.operational_date === operationalDate,
+        ) || null
     }
 
     const permissionModuleKey = resolveOperationalModuleKey(existing?.module_name || moduleName)
@@ -2435,7 +2445,12 @@ export async function embeddedApiRequest(path, options = {}) {
 
     const timestamp = nowIso()
     const recordId = existing?.id || record.id || crypto.randomUUID()
-    const recordKey = String(record.recordKey || existing?.record_key || recordId).trim()
+    const recordKey = String(
+      record.recordKey ||
+        existing?.record_key ||
+        `${substationId}|${moduleName}|${operationalDate}` ||
+        recordId,
+    ).trim()
     const payload = {
       ...record,
       id: recordId,

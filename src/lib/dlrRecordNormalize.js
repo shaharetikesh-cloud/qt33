@@ -152,6 +152,109 @@ export function resolveDlrSubstationId(record = {}, { substations = [], fallback
   return ''
 }
 
+/** Modules where one record per substation + operational date is enforced at save time. */
+export const DLR_DUPLICATE_GUARD_MODULES = new Set(['daily_log'])
+
+export function buildDlrLogicalRecordKey(record = {}) {
+  const substationId = resolveDlrSubstationId(record)
+  const moduleName = resolveDlrModuleName(record)
+  const operationalDate = resolveDlrOperationalDate(record)
+
+  if (!substationId || !moduleName || !operationalDate) {
+    return ''
+  }
+
+  return `${substationId}|${moduleName}|${operationalDate}`
+}
+
+export function findDlrRecordByLogicalKey(records = [], record = {}, { excludeId = '' } = {}) {
+  const logicalKey = buildDlrLogicalRecordKey(record)
+  const moduleName = resolveDlrModuleName(record)
+
+  if (!logicalKey || !DLR_DUPLICATE_GUARD_MODULES.has(moduleName)) {
+    return null
+  }
+
+  const excludedId = toId(excludeId)
+  let bestMatch = null
+  let bestUpdatedAt = ''
+
+  for (const candidate of records || []) {
+    if (!candidate || typeof candidate !== 'object') {
+      continue
+    }
+    if (excludedId && toId(candidate.id) === excludedId) {
+      continue
+    }
+    if (buildDlrLogicalRecordKey(candidate) !== logicalKey) {
+      continue
+    }
+
+    const updatedAt = String(candidate.updatedAt || candidate.updated_at || '')
+    if (!bestMatch || updatedAt.localeCompare(bestUpdatedAt) > 0) {
+      bestMatch = candidate
+      bestUpdatedAt = updatedAt
+    }
+  }
+
+  return bestMatch
+}
+
+/**
+ * Resolve id/recordKey before save so daily_log does not create duplicate rows per day.
+ * Import Safe Merge keeps explicit ids; this only affects runtime saves without a valid id.
+ */
+export function resolveDlrRecordForDuplicateSafeSave(record = {}, records = []) {
+  const moduleName = resolveDlrModuleName(record)
+
+  if (!DLR_DUPLICATE_GUARD_MODULES.has(moduleName)) {
+    return { record, existing: null }
+  }
+
+  const logicalKey = buildDlrLogicalRecordKey(record)
+  if (!logicalKey) {
+    return { record, existing: null }
+  }
+
+  const recordId = toId(record.id)
+  const existingById = recordId
+    ? (records || []).find((item) => toId(item?.id) === recordId) || null
+    : null
+  const existingByLogical = findDlrRecordByLogicalKey(records, record, {
+    excludeId: recordId,
+  })
+
+  if (existingById) {
+    return {
+      record: {
+        ...record,
+        id: existingById.id,
+        recordKey: toId(record.recordKey || record.record_key) || logicalKey,
+      },
+      existing: existingById,
+    }
+  }
+
+  if (existingByLogical) {
+    return {
+      record: {
+        ...record,
+        id: existingByLogical.id,
+        recordKey: logicalKey,
+      },
+      existing: existingByLogical,
+    }
+  }
+
+  return {
+    record: {
+      ...record,
+      recordKey: toId(record.recordKey || record.record_key) || logicalKey,
+    },
+    existing: null,
+  }
+}
+
 export function enrichPayloadForIdbFromErpRow(row = {}) {
   const payload = { ...(row.payload || {}) }
   const substationId = toId(

@@ -67,6 +67,7 @@ import {
   normalizeDlrRecordForList,
   resolveDlrModuleName,
   resolveDlrOperationalDate,
+  resolveDlrRecordForDuplicateSafeSave,
   resolveDlrSubstationId,
 } from './dlrRecordNormalize'
 import {
@@ -1053,11 +1054,22 @@ export async function loadDlrRecords(filters = {}) {
 export async function saveDlrRecord(record, actor) {
   assertSubstationAccess(actor, record.substationId)
 
+  const existingRecords = isLocalSqlMode
+    ? await localListDlrRecords()
+    : readDlrRecords()
+  const { record: resolvedRecord } = resolveDlrRecordForDuplicateSafeSave(
+    record,
+    existingRecords,
+  )
+
   if (isLocalSqlMode) {
     const savedRecord = await localSaveDlrRecord({
-      ...record,
+      ...resolvedRecord,
       ownerUserId:
-        record.ownerUserId || actor?.auth_user_id || actor?.id || 'local-user',
+        resolvedRecord.ownerUserId ||
+        actor?.auth_user_id ||
+        actor?.id ||
+        'local-user',
     })
 
     writeDlrRecords(
@@ -1076,9 +1088,12 @@ export async function saveDlrRecord(record, actor) {
   const { record: savedRecord, nextCollection } = upsertCollectionRecord(
     readDlrRecords(),
     {
-      ...record,
+      ...resolvedRecord,
       ownerUserId:
-        record.ownerUserId || actor?.auth_user_id || actor?.id || 'local-user',
+        resolvedRecord.ownerUserId ||
+        actor?.auth_user_id ||
+        actor?.id ||
+        'local-user',
     },
     'dlr',
   )

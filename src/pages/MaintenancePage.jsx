@@ -185,7 +185,7 @@ export default function MaintenancePage() {
     })
   }, [settings.companyProfile, viewSubstation, viewingRecord])
   const maintenanceDurationMinutes = useMemo(
-    () => getDurationBetweenTimes(form.fromTime, form.toTime),
+    () => getDurationBetweenTimes(form.fromTime, form.toTime, { allowMidnightCross: true }),
     [form.fromTime, form.toTime],
   )
   const maintenanceDurationLabel =

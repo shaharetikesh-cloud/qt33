@@ -1346,6 +1346,73 @@ function loadDlrRecordById(recordId) {
     .get(recordId)
 }
 
+function loadDlrRecordByLogicalKey(substationId, moduleName, operationalDate, { excludeId = '' } = {}) {
+  if (moduleName !== 'daily_log' || !substationId || !operationalDate) {
+    return null
+  }
+
+  const params = [substationId, moduleName, operationalDate]
+  let excludeSql = ''
+
+  if (excludeId) {
+    excludeSql = 'and id != ?'
+    params.push(excludeId)
+  }
+
+  return db
+    .prepare(
+      `
+        select *
+        from dlr_records
+        where substation_id = ?
+          and module_name = ?
+          and operational_date = ?
+          ${excludeSql}
+        order by updated_at desc, created_at desc
+        limit 1
+      `,
+    )
+    .get(...params)
+}
+
+function buildDlrLogicalRecordKey(substationId, moduleName, operationalDate) {
+  if (!substationId || !moduleName || !operationalDate) {
+    return ''
+  }
+
+  return `${substationId}|${moduleName}|${operationalDate}`
+}
+
+function countFeederDlrDependencies(feederId) {
+  const pattern = `%"${feederId}"%`
+  const row = db
+    .prepare(
+      `
+        select count(*) as count
+        from dlr_records
+        where payload_json like ?
+      `,
+    )
+    .get(pattern)
+
+  return Number(row?.count || 0)
+}
+
+function countChildFeederMasters(feederId) {
+  const row = db
+    .prepare(
+      `
+        select count(*) as count
+        from master_records
+        where type = 'feeders'
+          and json_extract(payload_json, '$.parentFeederId') = ?
+      `,
+    )
+    .get(feederId)
+
+  return Number(row?.count || 0)
+}
+
 function validatePasswordStrength(password) {
   if (String(password || '').length < 8) {
     throw new Error('Password kamit kami 8 characters cha hava.')
@@ -2806,6 +2873,21 @@ app.delete('/api/masters/:type/:recordId', authenticate, requireMainAdmin, (requ
     return
   }
 
+  if (type === 'feeders') {
+    const dependentDlrCount = countFeederDlrDependencies(existing.id)
+    const childFeederCount = countChildFeederMasters(existing.id)
+
+    if (dependentDlrCount > 0 || childFeederCount > 0) {
+      response.status(409).json({
+        error:
+          'Feeder delete blocked: dependent DLR records or child feeders exist. Remove references first.',
+        dependentDlrCount,
+        childFeederCount,
+      })
+      return
+    }
+  }
+
   db.prepare('delete from master_records where id = ? and type = ?').run(existing.id, type)
 
   appAudit('master_record_deleted_server', request.user, {
@@ -3416,11 +3498,15 @@ app.post('/api/dlr-records', authenticate, (request, response) => {
     return
   }
 
-  const existing = record.id ? loadDlrRecordById(record.id) : null
+  let existing = record.id ? loadDlrRecordById(record.id) : null
 
   if (record.id && !existing) {
     response.status(404).json({ error: 'DLR record sapadla nahi.' })
     return
+  }
+
+  if (!existing) {
+    existing = loadDlrRecordByLogicalKey(substationId, moduleName, operationalDate)
   }
 
   const permissionModuleKey = resolveOperationalModuleKey(
@@ -3447,7 +3533,12 @@ app.post('/api/dlr-records', authenticate, (request, response) => {
   }
 
   const recordId = existing?.id || record.id || crypto.randomUUID()
-  const recordKey = String(record.recordKey || existing?.record_key || recordId).trim()
+  const recordKey = String(
+    record.recordKey ||
+      existing?.record_key ||
+      buildDlrLogicalRecordKey(substationId, moduleName, operationalDate) ||
+      recordId,
+  ).trim()
   const payloadJson = JSON.stringify({
     ...record,
     id: recordId,
@@ -4062,6 +4153,12 @@ app.get('/api/admin/workspace-backup', authenticate, requireMainAdmin, (_, respo
   response.json({
     snapshot: {
       exportedAt: nowIso(),
+      backupPolicy: {
+        dataOnly: true,
+        excludedFromExport: ['users', 'login_audit'],
+        note:
+          'Node workspace backup is data-only. User accounts and login audit are not exported. On import, user_substation_mappings without a matching user on this server are skipped.',
+      },
       substations: db.prepare('select * from substations order by name collate nocase asc').all().map(mapSubstationRow),
       employees: db.prepare('select * from employees order by updated_at desc, created_at desc').all().map(mapEmployeeRow),
       masters: Object.fromEntries(
@@ -4296,7 +4393,18 @@ app.post('/api/admin/workspace-backup/import', authenticate, requireMainAdmin, (
     nowIso(),
   )
 
+  const validUserIds = new Set(
+    db.prepare('select id from users').all().map((row) => String(row.id || '').trim()),
+  )
+  let skippedOrphanMappings = 0
+
   for (const mapping of mappings) {
+    const userId = String(mapping.userId || mapping.user_id || '').trim()
+    if (!userId || !validUserIds.has(userId)) {
+      skippedOrphanMappings += 1
+      continue
+    }
+
     db.prepare(
       `
         insert into user_substation_mappings (
@@ -4309,8 +4417,8 @@ app.post('/api/admin/workspace-backup/import', authenticate, requireMainAdmin, (
       `,
     ).run(
       String(mapping.id || crypto.randomUUID()),
-      String(mapping.userId || ''),
-      String(mapping.substationId || ''),
+      userId,
+      String(mapping.substationId || mapping.substation_id || ''),
       String(mapping.createdAt || nowIso()),
       String(mapping.updatedAt || nowIso()),
     )
@@ -4502,6 +4610,8 @@ app.post('/api/admin/workspace-backup/import', authenticate, requireMainAdmin, (
 
   response.json({
     ok: true,
+    skippedOrphanMappings,
+    backupPolicy: snapshot.backupPolicy || null,
   })
 })
 

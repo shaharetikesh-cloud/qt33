@@ -594,6 +594,25 @@ export async function idbDeleteOutboxItem(queueId) {
   })
 }
 
+/** Record keys `${scope}:${id}` for outbox rows in conflict (pull must not overwrite). */
+export async function idbGetOutboxConflictRecordKeys() {
+  const rows = await idbListOutbox(2000)
+  const keys = new Set()
+
+  for (const row of rows || []) {
+    if (row.sync_status !== 'conflict') {
+      continue
+    }
+    const scope = String(row.entity_type || row.scope || '').trim()
+    const id = String(row.id || '').trim()
+    if (scope && id) {
+      keys.add(`${scope}:${id}`)
+    }
+  }
+
+  return keys
+}
+
 export async function idbListOutbox(limit = 400) {
   const db = await openDb()
   if (!db) {

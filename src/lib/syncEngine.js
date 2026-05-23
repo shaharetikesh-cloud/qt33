@@ -3,6 +3,7 @@ import {
   idbGetMeta,
   idbRequeueFailedOutbox,
   idbRequeueOutboxByStatus,
+  idbGetOutboxConflictRecordKeys,
   idbGetSyncCounts,
   idbListOutbox,
   idbListPendingOutbox,
@@ -961,7 +962,7 @@ export function getSyncUiPresentation(state = syncState, { session, profile, aut
     tone = 'warning'
   } else if (state.health === 'auth_error' && authPause) {
     tone = 'error'
-  } else if (state.health === 'degraded' || state.failed > 0) {
+  } else if (state.health === 'degraded' || state.failed > 0 || state.conflicts > 0) {
     tone = 'error'
   } else if (state.health === 'pending' || state.health === 'waiting' || state.pending > 0) {
     tone = 'warning'
@@ -987,9 +988,11 @@ export function getSyncUiPresentation(state = syncState, { session, profile, aut
                   : pauseReason === SYNC_PAUSE_REASONS.AUTH_401
                     ? 'Session expired'
                     : 'Sync authentication issue'
-                : state.health === 'degraded'
-                  ? 'Needs attention'
-                  : state.health === 'pending' || state.pending > 0
+                : state.conflicts > 0
+                  ? `${state.conflicts} sync conflict${state.conflicts === 1 ? '' : 's'}`
+                  : state.health === 'degraded'
+                    ? 'Needs attention'
+                    : state.health === 'pending' || state.pending > 0
                     ? state.syncing
                       ? 'Syncing'
                       : 'Pending upload'
@@ -1039,6 +1042,8 @@ export function getSyncUiPresentation(state = syncState, { session, profile, aut
     syncStatusLabel,
     showLoginHint,
     showSetupHint,
+    showConflictHint: state.conflicts > 0,
+    conflictCount: state.conflicts || 0,
     authenticated,
     profileReady,
   }
@@ -1536,7 +1541,7 @@ export async function runForceSyncNow() {
     cloudSyncAvailable = null
     cloudProbeAuthBackoffUntil = 0
   }
-  await idbRequeueOutboxByStatus(['failed', 'conflict', 'auth_error'])
+  await idbRequeueOutboxByStatus(['failed', 'auth_error'])
   await triggerSync()
   return { ...syncState }
 }
@@ -1550,7 +1555,7 @@ export async function getSyncDiagnostics(limit = 250) {
   }
 }
 
-export async function retryOutboxStatuses(statuses = ['failed', 'conflict', 'auth_error']) {
+export async function retryOutboxStatuses(statuses = ['failed', 'auth_error']) {
   const changed = await idbRequeueOutboxByStatus(statuses)
   if (changed > 0) {
     scheduleSync(80)
@@ -1573,6 +1578,7 @@ export async function syncScope(scope) {
   let cursor = normalizeSyncCursor(
     await idbGetMeta(`sync_cursor:${scope}`, '1970-01-01T00:00:00.000Z'),
   )
+  const conflictRecordKeys = await idbGetOutboxConflictRecordKeys()
   let keepFetching = true
   while (keepFetching) {
     const { data, error } = await supabase
@@ -1593,6 +1599,10 @@ export async function syncScope(scope) {
     for (const row of data || []) {
       const idbRecord = toErpIdbRecord(row)
       if (!idbRecord) {
+        continue
+      }
+      const conflictKey = `${scope}:${idbRecord.id}`
+      if (conflictRecordKeys.has(conflictKey)) {
         continue
       }
       await idbPutRecord(scope, idbRecord)
