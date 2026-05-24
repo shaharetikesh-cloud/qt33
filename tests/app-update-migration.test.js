@@ -25,16 +25,33 @@ test('app update migration: guard module and startup hook exist', () => {
   assert.match(bootstrapFailure, /Repair app after update/)
 })
 
+test('app update migration: legacy local data is migrated before cache repair', () => {
+  const main = read('src/main.jsx')
+  const legacyMigrationCall = main.indexOf('await migrateLegacyLocalScopesToIndexedDb()')
+  const updateMigrationCall = main.indexOf('await runAppUpdateMigrationGuard()')
+
+  assert.notEqual(legacyMigrationCall, -1, 'legacy migration call missing')
+  assert.notEqual(updateMigrationCall, -1, 'app update migration call missing')
+  assert.ok(
+    legacyMigrationCall < updateMigrationCall,
+    'legacy localStorage data must be copied to IndexedDB before update repair refreshes mirrors',
+  )
+})
+
 test('app update migration: version numbers aligned for release', () => {
   const appVersion = read('src/lib/appVersion.js')
   const packageJson = read('package.json')
   const buildGradle = read('android/app/build.gradle')
+  const versionCodeMatch = buildGradle.match(/versionCode\s+(\d+)/)
+  const versionNameMatch = buildGradle.match(/versionName\s+"([^"]+)"/)
+  const appCodeMatch = appVersion.match(/APP_VERSION_CODE\s*=\s*(\d+)/)
+  const appNameMatch = appVersion.match(/APP_VERSION_NAME\s*=\s*'([^']+)'/)
 
-  assert.match(appVersion, /APP_VERSION_NAME = '1\.0\.11'/)
-  assert.match(appVersion, /APP_VERSION_CODE = 12/)
-  assert.match(packageJson, /"version": "1\.0\.11"/)
-  assert.match(buildGradle, /versionCode 12/)
-  assert.match(buildGradle, /versionName "1\.0\.11"/)
+  assert.ok(versionCodeMatch, 'Gradle versionCode missing')
+  assert.ok(versionNameMatch, 'Gradle versionName missing')
+  assert.equal(appCodeMatch?.[1], versionCodeMatch[1])
+  assert.equal(appNameMatch?.[1], versionNameMatch[1])
+  assert.match(packageJson, new RegExp(`"version": "${versionNameMatch[1].replaceAll('.', '\\.')}"`))
 })
 
 test('app update migration: release scripts include build and cap sync', () => {

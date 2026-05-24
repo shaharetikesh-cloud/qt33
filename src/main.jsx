@@ -120,11 +120,12 @@ async function bootstrapApplication() {
     return
   }
 
+  // Legacy localStorage may still be the only copy of offline data on first updated boot.
+  await migrateLegacyLocalScopesToIndexedDb()
   await runAppUpdateMigrationGuard()
   setupGlobalFetchLoadingTracker()
   logConnectedEnvCheck()
   logRuntimeConfigurationStatus()
-  await migrateLegacyLocalScopesToIndexedDb()
   await runConnectedUpdateMigrationIfNeeded()
   if (!isOfflineLocalSingleUserProfile) {
     await initializeSyncEngine()
