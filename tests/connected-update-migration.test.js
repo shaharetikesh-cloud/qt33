@@ -20,6 +20,33 @@ test('connected update migration module exports startup repair hooks', () => {
   assert.match(source, /\[connected:migration:error\]/)
 })
 
+test('connected update migration only runs for connected app profile', () => {
+  const source = read('src/lib/connectedUpdateMigration.js')
+
+  assert.doesNotMatch(source, /isLocalSqlMode/)
+  assert.match(source, /if \(!isConnectedAppProfile\)/)
+})
+
+test('connected update migration does not sign out cached users while offline', () => {
+  const source = read('src/lib/connectedUpdateMigration.js')
+  const offlineReturnIndex = source.indexOf('return { hasUser: true, tokenValid: false, signedOut: false, offline: true }')
+  const signOutIndex = source.indexOf("await import('firebase/auth')")
+
+  assert.notEqual(offlineReturnIndex, -1, 'offline no-signout branch missing')
+  assert.notEqual(signOutIndex, -1, 'online sign-out branch missing')
+  assert.ok(offlineReturnIndex < signOutIndex, 'offline branch must return before sign-out import')
+})
+
+test('connected update migration retries after failed repair', () => {
+  const source = read('src/lib/connectedUpdateMigration.js')
+  const catchStart = source.indexOf("  } catch (error) {\n    console.error('[connected:migration:error]', {\n      reasons: update.reasons")
+  const debugStart = source.indexOf('export function readConnectedMigrationStateForDebug')
+  const migrationCatch = source.slice(catchStart, debugStart)
+
+  assert.notEqual(catchStart, -1, 'update migration catch block missing')
+  assert.doesNotMatch(migrationCatch, /writeStoredVersionInfo\(current\)/)
+})
+
 test('main bootstrap invokes connected update migration', () => {
   const source = read('src/main.jsx')
   assert.match(source, /runConnectedUpdateMigrationIfNeeded/)

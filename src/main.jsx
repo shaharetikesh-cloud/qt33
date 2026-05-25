@@ -120,11 +120,11 @@ async function bootstrapApplication() {
     return
   }
 
+  await migrateLegacyLocalScopesToIndexedDb()
   await runAppUpdateMigrationGuard()
   setupGlobalFetchLoadingTracker()
   logConnectedEnvCheck()
   logRuntimeConfigurationStatus()
-  await migrateLegacyLocalScopesToIndexedDb()
   await runConnectedUpdateMigrationIfNeeded()
   if (!isOfflineLocalSingleUserProfile) {
     await initializeSyncEngine()
