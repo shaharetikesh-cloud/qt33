@@ -30,12 +30,12 @@ test('connected update migration is gated to connected app profile only', () => 
 test('connected update migration retries failed automatic repairs', () => {
   const source = read('src/lib/connectedUpdateMigration.js')
   const versionWrites = source.match(/writeStoredVersionInfo\(current\)/g) || []
+  const automaticMigration = source.slice(source.indexOf('export async function runConnectedUpdateMigrationIfNeeded'))
+  const catchBlock = automaticMigration.match(/catch \(error\) \{[\s\S]*?\n  \}/)?.[0] || ''
 
   assert.equal(versionWrites.length, 2)
-  assert.doesNotMatch(
-    source,
-    /catch \(error\) \{[\s\S]*writeStoredVersionInfo\(current\)[\s\S]*throw error/,
-  )
+  assert.doesNotMatch(catchBlock, /writeStoredVersionInfo\(current\)/)
+  assert.match(catchBlock, /throw error/)
 })
 
 test('main bootstrap invokes connected update migration', () => {
