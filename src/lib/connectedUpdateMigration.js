@@ -10,7 +10,6 @@ import {
   idbDeleteMetaByPrefix,
   openOfflineDb,
 } from './indexedDb'
-import { isLocalSqlMode } from './runtimeConfig'
 import { readScope, writeScope } from './storageAdapter'
 
 const VERSION_NAME_KEY = 'umsw.connected.last-app-version-name'
@@ -261,7 +260,7 @@ async function runRepairSteps() {
 }
 
 export async function repairAppAfterUpdate({ reason = 'manual' } = {}) {
-  if (!isConnectedAppProfile && !isLocalSqlMode) {
+  if (!isConnectedAppProfile) {
     return { ok: false, skipped: true, reason: 'not-connected' }
   }
 
@@ -283,7 +282,7 @@ export async function repairAppAfterUpdate({ reason = 'manual' } = {}) {
 }
 
 export async function runConnectedUpdateMigrationIfNeeded() {
-  if (!isConnectedAppProfile && !isLocalSqlMode) {
+  if (!isConnectedAppProfile) {
     return { ok: true, skipped: true }
   }
 
@@ -325,7 +324,6 @@ export async function runConnectedUpdateMigrationIfNeeded() {
       reasons: update.reasons,
       message: error instanceof Error ? error.message : String(error),
     })
-    writeStoredVersionInfo(current)
     throw error
   }
 }

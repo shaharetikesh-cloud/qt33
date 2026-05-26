@@ -595,13 +595,16 @@ export async function idbDeleteOutboxItem(queueId) {
   })
 }
 
-/** Record keys `${scope}:${id}` for outbox rows in conflict (pull must not overwrite). */
-export async function idbGetOutboxConflictRecordKeys() {
+/** Record keys `${scope}:${id}` for unsynced outbox rows (pull must not overwrite). */
+export async function idbGetOutboxBlockedRecordKeys(
+  statuses = ['pending', 'syncing', 'failed', 'auth_error', 'conflict'],
+) {
   const rows = await idbListOutbox(2000)
   const keys = new Set()
+  const statusSet = new Set((statuses || []).map((item) => String(item || '').trim()).filter(Boolean))
 
   for (const row of rows || []) {
-    if (row.sync_status !== 'conflict') {
+    if (!statusSet.has(row.sync_status)) {
       continue
     }
     const scope = String(row.entity_type || row.scope || '').trim()
@@ -612,6 +615,10 @@ export async function idbGetOutboxConflictRecordKeys() {
   }
 
   return keys
+}
+
+export async function idbGetOutboxConflictRecordKeys() {
+  return idbGetOutboxBlockedRecordKeys(['conflict'])
 }
 
 export async function idbListOutbox(limit = 400) {

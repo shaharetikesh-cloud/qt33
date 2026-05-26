@@ -20,6 +20,24 @@ test('connected update migration module exports startup repair hooks', () => {
   assert.match(source, /\[connected:migration:error\]/)
 })
 
+test('connected update migration is gated to connected app profile only', () => {
+  const source = read('src/lib/connectedUpdateMigration.js')
+
+  assert.doesNotMatch(source, /isLocalSqlMode/)
+  assert.match(source, /if \(!isConnectedAppProfile\) \{/)
+})
+
+test('connected update migration retries failed automatic repairs', () => {
+  const source = read('src/lib/connectedUpdateMigration.js')
+  const versionWrites = source.match(/writeStoredVersionInfo\(current\)/g) || []
+
+  assert.equal(versionWrites.length, 2)
+  assert.doesNotMatch(
+    source,
+    /catch \(error\) \{[\s\S]*writeStoredVersionInfo\(current\)[\s\S]*throw error/,
+  )
+})
+
 test('main bootstrap invokes connected update migration', () => {
   const source = read('src/main.jsx')
   assert.match(source, /runConnectedUpdateMigrationIfNeeded/)
