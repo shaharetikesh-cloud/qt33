@@ -149,6 +149,10 @@ const SyncMonitorPage = lazy(() => import('./pages/SyncMonitorPage'))
 
 const UsersPage = lazy(() => import('./pages/UsersPage'))
 
+const AttendanceModule = import.meta.env.VITE_ENABLE_ATTENDANCE_MODULE === 'true'
+  ? lazy(() => import('./modules/attendance/index.jsx'))
+  : null
+
 
 
 const LandingPage = lazy(() => import('./pages/public/LandingPage'))
@@ -1154,6 +1158,14 @@ export default function App() {
             ) : null}
 
             <Route path="session" element={<SessionPage />} />
+
+            {AttendanceModule ? (
+              <Route path="attendance" element={
+                <Suspense fallback={<LoadingScreen />}>
+                  <AttendanceModule />
+                </Suspense>
+              } />
+            ) : null}
 
             {!isOfflineLocalSingleUserProfile ? (
 

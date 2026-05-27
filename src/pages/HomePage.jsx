@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { CalendarCheck } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { localGetDashboardSummary, localTrackVisitor } from '../lib/localApi'
 import AppIcon from '../components/ui/AppIcon'
@@ -311,6 +312,12 @@ export default function HomePage() {
                 <span>{action.description}</span>
               </Link>
             ))}
+            {import.meta.env.VITE_ENABLE_ATTENDANCE_MODULE === 'true' && (
+              <Link to="/app/attendance" className="dashboard-action-card">
+                <strong><CalendarCheck size={16} style={{ display: 'inline', marginRight: 6, verticalAlign: 'text-bottom' }} />Attendance</strong>
+                <span>Staff attendance, shift chart, and overtime management.</span>
+              </Link>
+            )}
           </div>
         </article>
 

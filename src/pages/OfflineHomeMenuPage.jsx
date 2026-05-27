@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
+import { CalendarCheck } from 'lucide-react'
 import { isConnectedAppProfile } from '../lib/appProfile'
 import { getHomeCardTone } from '../lib/homeCardTone'
 import { useAuth } from '../context/AuthContext'
@@ -7,6 +8,8 @@ import { getVisibleNavigationGroups } from '../config/navigation'
 import AppIcon from '../components/ui/AppIcon'
 import MobileAdBanner from '../components/MobileAdBanner'
 import { startRouteLoading } from '../lib/pageLoading'
+
+const ATTENDANCE_ENABLED = import.meta.env.VITE_ENABLE_ATTENDANCE_MODULE === 'true'
 
 const labelOverrides = {
   '/session': 'Settings',
@@ -70,6 +73,22 @@ export default function OfflineHomeMenuPage() {
             <span className="offline-home-card-meta">{item.groupLabel}</span>
           </Link>
         ))}
+        {ATTENDANCE_ENABLED && (
+          <Link
+            to="/app/attendance"
+            className={[
+              'offline-home-card',
+              isConnectedAppProfile ? 'offline-home-card--tone-emerald' : '',
+            ].filter(Boolean).join(' ')}
+            onClick={() => startRouteLoading()}
+          >
+            <span className="offline-home-card-icon" aria-hidden="true">
+              <CalendarCheck size={isConnectedAppProfile ? 28 : 36} />
+            </span>
+            <strong className="offline-home-card-title">Attendance</strong>
+            <span className="offline-home-card-meta">Modules</span>
+          </Link>
+        )}
       </nav>
       <MobileAdBanner placement="home-bottom" />
     </div>

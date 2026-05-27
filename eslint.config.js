@@ -12,6 +12,7 @@ export default defineConfig([
     'node_modules/**',
     'projects/**',
     'release-artifacts/**',
+    'src/modules/attendance/**',
   ]),
   {
     files: ['src/**/*.{js,jsx}', 'server/**/*.{js,jsx}'],
