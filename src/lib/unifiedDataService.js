@@ -1057,9 +1057,15 @@ export async function saveDlrRecord(record, actor) {
   const existingRecords = isLocalSqlMode
     ? await localListDlrRecords()
     : readDlrRecords()
+  const substations = readReferenceCache().substations || []
+  const allowedSubstationIds = actor ? getAllowedSubstationIds(actor, substations) : null
   const { record: resolvedRecord } = resolveDlrRecordForDuplicateSafeSave(
     record,
     existingRecords,
+    {
+      substations,
+      fallbackSubstationIds: Array.isArray(allowedSubstationIds) ? allowedSubstationIds : [],
+    },
   )
 
   if (isLocalSqlMode) {

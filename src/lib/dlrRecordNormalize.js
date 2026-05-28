@@ -107,6 +107,33 @@ export function resolveDlrManualRows(record = {}) {
   return []
 }
 
+export function hasDlrStoredRows(record = {}) {
+  if (!record || typeof record !== 'object') {
+    return false
+  }
+  const payload =
+    record.payload && typeof record.payload === 'object' && !Array.isArray(record.payload)
+      ? record.payload
+      : {}
+
+  return (
+    Array.isArray(record.manualRows) ||
+    Array.isArray(record.rows) ||
+    Array.isArray(payload.manualRows) ||
+    Array.isArray(payload.rows) ||
+    Array.isArray(payload.hourlyRows) ||
+    Array.isArray(record.hourlyRows)
+  )
+}
+
+export function hasDlrManualRows(record = {}) {
+  const payload =
+    record?.payload && typeof record.payload === 'object' && !Array.isArray(record.payload)
+      ? record.payload
+      : {}
+  return Array.isArray(record?.manualRows) || Array.isArray(payload.manualRows)
+}
+
 export function resolveDlrSubstationId(record = {}, { substations = [], fallbackSubstationIds = [] } = {}) {
   const payload = record?.payload || {}
   const direct = toId(
@@ -155,8 +182,8 @@ export function resolveDlrSubstationId(record = {}, { substations = [], fallback
 /** Modules where one record per substation + operational date is enforced at save time. */
 export const DLR_DUPLICATE_GUARD_MODULES = new Set(['daily_log'])
 
-export function buildDlrLogicalRecordKey(record = {}) {
-  const substationId = resolveDlrSubstationId(record)
+export function buildDlrLogicalRecordKey(record = {}, options = {}) {
+  const substationId = resolveDlrSubstationId(record, options)
   const moduleName = resolveDlrModuleName(record)
   const operationalDate = resolveDlrOperationalDate(record)
 
@@ -167,8 +194,8 @@ export function buildDlrLogicalRecordKey(record = {}) {
   return `${substationId}|${moduleName}|${operationalDate}`
 }
 
-export function findDlrRecordByLogicalKey(records = [], record = {}, { excludeId = '' } = {}) {
-  const logicalKey = buildDlrLogicalRecordKey(record)
+export function findDlrRecordByLogicalKey(records = [], record = {}, { excludeId = '', ...options } = {}) {
+  const logicalKey = buildDlrLogicalRecordKey(record, options)
   const moduleName = resolveDlrModuleName(record)
 
   if (!logicalKey || !DLR_DUPLICATE_GUARD_MODULES.has(moduleName)) {
@@ -186,7 +213,7 @@ export function findDlrRecordByLogicalKey(records = [], record = {}, { excludeId
     if (excludedId && toId(candidate.id) === excludedId) {
       continue
     }
-    if (buildDlrLogicalRecordKey(candidate) !== logicalKey) {
+    if (buildDlrLogicalRecordKey(candidate, options) !== logicalKey) {
       continue
     }
 
@@ -204,14 +231,14 @@ export function findDlrRecordByLogicalKey(records = [], record = {}, { excludeId
  * Resolve id/recordKey before save so daily_log does not create duplicate rows per day.
  * Import Safe Merge keeps explicit ids; this only affects runtime saves without a valid id.
  */
-export function resolveDlrRecordForDuplicateSafeSave(record = {}, records = []) {
+export function resolveDlrRecordForDuplicateSafeSave(record = {}, records = [], options = {}) {
   const moduleName = resolveDlrModuleName(record)
 
   if (!DLR_DUPLICATE_GUARD_MODULES.has(moduleName)) {
     return { record, existing: null }
   }
 
-  const logicalKey = buildDlrLogicalRecordKey(record)
+  const logicalKey = buildDlrLogicalRecordKey(record, options)
   if (!logicalKey) {
     return { record, existing: null }
   }
@@ -222,9 +249,10 @@ export function resolveDlrRecordForDuplicateSafeSave(record = {}, records = []) 
     : null
   const existingByLogical = findDlrRecordByLogicalKey(records, record, {
     excludeId: recordId,
+    ...options,
   })
 
-  if (existingById) {
+  if (existingById && buildDlrLogicalRecordKey(existingById, options) === logicalKey) {
     return {
       record: {
         ...record,
@@ -243,6 +271,20 @@ export function resolveDlrRecordForDuplicateSafeSave(record = {}, records = []) 
         recordKey: logicalKey,
       },
       existing: existingByLogical,
+    }
+  }
+
+  if (existingById) {
+    const recordWithoutConflictingId = { ...record }
+    delete recordWithoutConflictingId.id
+    delete recordWithoutConflictingId.recordKey
+    delete recordWithoutConflictingId.record_key
+    return {
+      record: {
+        ...recordWithoutConflictingId,
+        recordKey: logicalKey,
+      },
+      existing: null,
     }
   }
 

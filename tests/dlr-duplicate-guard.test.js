@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {
   buildDlrLogicalRecordKey,
   findDlrRecordByLogicalKey,
+  hasDlrManualRows,
+  hasDlrStoredRows,
   resolveDlrRecordForDuplicateSafeSave,
 } from '../src/lib/dlrRecordNormalize.js'
 
@@ -66,6 +68,51 @@ test('resolveDlrRecordForDuplicateSafeSave reuses existing daily_log id', () => 
   assert.equal(existing?.id, 'dlr-existing-1')
   assert.equal(record.id, 'dlr-existing-1')
   assert.equal(record.recordKey, 'ss-1|daily_log|2026-05-18')
+})
+
+test('resolveDlrRecordForDuplicateSafeSave matches legacy records by substation fallback', () => {
+  const { record, existing } = resolveDlrRecordForDuplicateSafeSave(
+    {
+      moduleName: 'daily_log',
+      substationId: 'ss-legacy',
+      operationalDate: '2026-05-19',
+    },
+    [
+      {
+        id: 'legacy-dlr-1',
+        moduleName: 'daily_log',
+        operationalDate: '2026-05-19',
+        payload: { rows: [] },
+      },
+    ],
+    { fallbackSubstationIds: ['ss-legacy'] },
+  )
+
+  assert.equal(existing?.id, 'legacy-dlr-1')
+  assert.equal(record.id, 'legacy-dlr-1')
+  assert.equal(record.recordKey, 'ss-legacy|daily_log|2026-05-19')
+})
+
+test('resolveDlrRecordForDuplicateSafeSave ignores ids from other DLR modules', () => {
+  const { record, existing } = resolveDlrRecordForDuplicateSafeSave(
+    {
+      id: 'fault-1',
+      moduleName: 'daily_log',
+      substationId: 'ss-1',
+      operationalDate: '2026-05-18',
+    },
+    existingRecords,
+  )
+
+  assert.equal(existing?.id, 'dlr-existing-1')
+  assert.equal(record.id, 'dlr-existing-1')
+  assert.equal(record.recordKey, 'ss-1|daily_log|2026-05-18')
+})
+
+test('hasDlrStoredRows distinguishes manualRows from legacy row aliases', () => {
+  assert.equal(hasDlrManualRows({ payload: { manualRows: [] } }), true)
+  assert.equal(hasDlrStoredRows({ payload: { rows: [] } }), true)
+  assert.equal(hasDlrManualRows({ payload: { rows: [] } }), false)
 })
 
 test('resolveDlrRecordForDuplicateSafeSave does not block multiple faults per day', () => {
