@@ -54,17 +54,19 @@ test('login gate blocks when deleted_users tombstone matches', async () => {
   )
 })
 
-test('login gate continues when deleted_users query errors (profile lookup decides)', async () => {
+test('login gate fails closed when deleted_users query errors', async () => {
   const permissionError = {
     data: null,
     error: { message: 'permission denied for table deleted_users', code: '42501' },
   }
   const supabase = mockSupabase([permissionError, permissionError, permissionError, permissionError])
-  await assert.doesNotReject(() =>
-    enforceLoginDeletedUserGate(supabase, {
-      email: 'sawangimha@gmail.com',
-      firebaseUid: 'ZxgkSN2EnOYbFt3jHGoZkRMWuDg1',
-    }),
+  await assert.rejects(
+    () =>
+      enforceLoginDeletedUserGate(supabase, {
+        email: 'sawangimha@gmail.com',
+        firebaseUid: 'ZxgkSN2EnOYbFt3jHGoZkRMWuDg1',
+      }),
+    new RegExp(ADMIN_DELETED_LOGIN_MESSAGE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
   )
 })
 

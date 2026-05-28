@@ -90,13 +90,8 @@ function isMissingDeletedUsersRelation(error) {
 
 export async function enforceLoginDeletedUserGate(supabase, criteria = {}) {
   const gate = await inspectDeletedUserGate(supabase, criteria)
-  if (gate.status === 'blocked') {
+  if (gate.status === 'blocked' || gate.status === 'check_failed') {
     throw new Error(ADMIN_DELETED_LOGIN_MESSAGE)
-  }
-  if (gate.status === 'check_failed') {
-    console.warn('[deleted-users-gate] Tombstone check failed; allowing login to continue.', {
-      reason: gate.reason,
-    })
   }
   if (gate.status === 'unavailable') {
     console.warn('[deleted-users-gate] deleted_users table unavailable; skipping tombstone gate.')
