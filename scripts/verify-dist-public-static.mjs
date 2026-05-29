@@ -97,13 +97,14 @@ async function main() {
 
   try {
     const redirects = await readText(path.join(dist, '_redirects'))
-    if (!redirects.includes('/sitemap.xml')) {
-      errors.push('_redirects: missing /sitemap.xml rule before SPA fallback')
+    if (/^\s*\/\*\s+\/index\.html\s+200\s*$/m.test(redirects)) {
+      errors.push('_redirects: must not use /* /index.html 200 (Cloudflare infinite-loop)')
     }
-    const lines = redirects.split('\n').map((l) => l.trim()).filter(Boolean)
-    const lastNonComment = lines.filter((l) => !l.startsWith('#')).at(-1)
-    if (!lastNonComment?.startsWith('/*')) {
-      errors.push('_redirects: SPA fallback /* /index.html must be the last rule')
+    if (!/\/how-it-works\s+\/how-it-works\.html\s+200/.test(redirects)) {
+      errors.push('_redirects: missing /how-it-works → how-it-works.html rewrite')
+    }
+    if (!redirects.includes('/app/*')) {
+      errors.push('_redirects: missing targeted /app/* SPA rewrite')
     }
   } catch {
     errors.push('_redirects: not found in dist/')

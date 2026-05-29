@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Do not run Pages Functions on static public assets (Cloudflare Pages).",
+  "description": "Exclude static public assets from Pages Functions (no functions deployed today).",
   "include": ["/*"],
   "exclude": [
     "/sitemap.xml",
@@ -28,6 +28,7 @@
     "/privacy-policy",
     "/mirrors/*",
     "/assets/*",
-    "/icons.svg"
+    "/icons.svg",
+    "/index.html"
   ]
 }
