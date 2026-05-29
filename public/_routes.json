@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Exclude static public assets from Pages Functions (no functions deployed today).",
+  "description": "Exclude extensionless static marketing pages from Pages Functions.",
   "include": ["/*"],
   "exclude": [
     "/sitemap.xml",
@@ -10,25 +10,17 @@
     "/favicon.svg",
     "/manifest.webmanifest",
     "/sw.js",
-    "/about.html",
-    "/features.html",
-    "/how-it-works.html",
-    "/operator-guide.html",
-    "/faq.html",
-    "/contact.html",
-    "/terms.html",
-    "/privacy-policy.html",
-    "/about",
-    "/features",
-    "/how-it-works",
-    "/operator-guide",
-    "/faq",
-    "/contact",
-    "/terms",
-    "/privacy-policy",
+    "/index.html",
+    "/about/*",
+    "/features/*",
+    "/how-it-works/*",
+    "/operator-guide/*",
+    "/faq/*",
+    "/contact/*",
+    "/terms/*",
+    "/privacy-policy/*",
     "/mirrors/*",
     "/assets/*",
-    "/icons.svg",
-    "/index.html"
+    "/icons.svg"
   ]
 }

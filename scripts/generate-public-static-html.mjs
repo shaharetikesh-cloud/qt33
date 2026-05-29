@@ -1,8 +1,8 @@
 /**
- * Generates crawler-friendly static HTML mirrors from src/content/publicSiteContent.js
- * Run automatically before vite build (see package.json).
+ * Generates crawler-friendly static HTML at extensionless paths:
+ * public/{slug}/index.html (Cloudflare Pages serves /slug without .html redirects).
  */
-import { copyFile, mkdir, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PUBLIC_HEADER_NAV, SITE_URL, SUPPORT_EMAIL } from '../src/components/public/publicNavLinks.js'
@@ -10,7 +10,10 @@ import { PUBLIC_PAGES } from '../src/content/publicSiteContent.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const root = path.resolve(__dirname, '..')
-const outDir = path.join(root, 'public', 'mirrors')
+const publicDir = path.join(root, 'public')
+const mirrorsDir = path.join(publicDir, 'mirrors')
+
+const MARKETING_SLUGS = Object.values(PUBLIC_PAGES).map((page) => page.slug)
 
 function escapeHtml(text) {
   return String(text)
@@ -100,10 +103,25 @@ function renderPage(page, bodyHtml) {
 `
 }
 
-async function main() {
-  await mkdir(outDir, { recursive: true })
+async function writeExtensionlessPage(page, html) {
+  const pageDir = path.join(publicDir, page.slug)
+  await mkdir(pageDir, { recursive: true })
+  await writeFile(path.join(pageDir, 'index.html'), html, 'utf8')
+  await mkdir(mirrorsDir, { recursive: true })
+  await writeFile(path.join(mirrorsDir, `${page.slug}.html`), html, 'utf8')
+}
 
-  const jobs = Object.values(PUBLIC_PAGES).map(async (page) => {
+async function removeLegacyRootHtml(slug) {
+  const legacy = path.join(publicDir, `${slug}.html`)
+  try {
+    await unlink(legacy)
+  } catch {
+    /* already removed */
+  }
+}
+
+async function main() {
+  for (const page of Object.values(PUBLIC_PAGES)) {
     let body = ''
     if (page.items?.length) {
       body = renderFaq(page.items)
@@ -111,23 +129,19 @@ async function main() {
       body = renderSections(page.sections)
     }
     const html = renderPage(page, body)
-    const mirrorPath = path.join(outDir, `${page.slug}.html`)
-    await writeFile(mirrorPath, html, 'utf8')
-    const rootHtmlPath = path.join(root, 'public', `${page.slug}.html`)
-    await writeFile(rootHtmlPath, html, 'utf8')
-  })
+    await writeExtensionlessPage(page, html)
+    await removeLegacyRootHtml(page.slug)
+  }
 
-  await Promise.all(jobs)
+  const privacyDir = path.join(publicDir, 'privacy-policy')
+  await mkdir(privacyDir, { recursive: true })
+  const privacyLegacyMirror = path.join(mirrorsDir, 'privacy-policy.html')
+  await copyFile(privacyLegacyMirror, path.join(privacyDir, 'index.html'))
+  await removeLegacyRootHtml('privacy-policy')
 
-  const privacyMirror = path.join(outDir, 'privacy-policy.html')
-  const privacyRoot = path.join(root, 'public', 'privacy-policy.html')
-  await copyFile(privacyMirror, privacyRoot).catch(async () => {
-    const legacyMirror = path.join(root, 'public', 'mirrors', 'privacy-policy.html')
-    await copyFile(legacyMirror, privacyRoot)
-    await copyFile(legacyMirror, privacyMirror)
-  })
-
-  console.log(`[generate-public-static-html] Wrote ${Object.keys(PUBLIC_PAGES).length} static pages to public/ and public/mirrors/ (+ privacy-policy.html)`)
+  console.log(
+    `[generate-public-static-html] Wrote ${MARKETING_SLUGS.length + 1} extensionless routes under public/{slug}/index.html`,
+  )
 }
 
 main().catch((err) => {

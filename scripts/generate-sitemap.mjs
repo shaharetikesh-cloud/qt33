@@ -10,21 +10,16 @@ const lastmod = new Date().toISOString().slice(0, 10)
 
 const paths = [
   '/',
-  '/about',
-  '/features',
-  '/how-it-works',
-  '/operator-guide',
+  ...Object.values(PUBLIC_PAGES).map((p) => `/${p.slug}`),
+  '/privacy-policy',
   '/reports-guide',
   '/dlr-guide',
-  '/faq',
-  '/contact',
-  '/terms',
-  '/privacy-policy',
   '/delete-account',
-  ...Object.values(PUBLIC_PAGES).map((p) => `/${p.slug}.html`),
 ]
 
-const urls = paths
+const uniquePaths = [...new Set(paths)]
+
+const urls = uniquePaths
   .map(
     (p) => `  <url>
     <loc>${SITE_URL}${p === '/' ? '' : p}</loc>
@@ -42,4 +37,4 @@ ${urls}
 `
 
 await writeFile(path.join(root, 'public', 'sitemap.xml'), xml, 'utf8')
-console.log('[generate-sitemap] public/sitemap.xml')
+console.log('[generate-sitemap] public/sitemap.xml (extensionless URLs)')

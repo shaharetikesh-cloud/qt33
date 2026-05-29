@@ -32,12 +32,20 @@ Expected:
 3. **Functions**: `public/_routes.json` excludes static paths from Pages Functions so they are not intercepted.
 4. **Redirects**: Never add `/* /index.html 200`; Cloudflare ignores it and static files may fall through incorrectly.
 
+## Static marketing pages (extensionless)
+
+Cloudflare Pages redirects `/page.html` → `/page` automatically. Do **not** add `_redirects` rules that rewrite `/page` → `/page.html`.
+
+Marketing content is generated at:
+
+- `public/about/index.html` → `https://qt33.in/about`
+- `public/how-it-works/index.html` → `https://qt33.in/how-it-works`
+- (same pattern for features, operator-guide, faq, contact, terms, privacy-policy)
+
 ## Redirect order
 
-`public/_redirects` rewrites extensionless marketing URLs to `.html` files (e.g. `/about` → `/about.html`).
+`public/_redirects` contains **SPA routes only** (`/app/*`, `/login`, … → `/index.html`).
 
-Do **not** use `/* /index.html 200` on Cloudflare Pages — it is rejected as an infinite loop.
+Do **not** use `/* /index.html 200` — Cloudflare rejects it as an infinite loop.
 
-`sitemap.xml`, `robots.txt`, and `*.html` files are served directly from `dist/` with no rewrite rules.
-
-SPA routes use targeted rules only: `/app/*`, `/login`, `/delete-account`, `/reports-guide`, `/dlr-guide` → `/index.html`.
+Do **not** rewrite extensionless marketing URLs to `.html` files.

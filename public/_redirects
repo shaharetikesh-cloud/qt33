@@ -1,14 +1,4 @@
-# Extensionless public pages → static HTML (assets served by direct file match)
-/about              /about.html              200
-/features           /features.html           200
-/how-it-works       /how-it-works.html       200
-/operator-guide     /operator-guide.html     200
-/faq                /faq.html                200
-/contact            /contact.html            200
-/terms              /terms.html              200
-/privacy-policy     /privacy-policy.html     200
-
-# SPA client routes only (no /* catch-all — that loops on index.html)
+# SPA client routes only — marketing pages are static at public/{slug}/index.html
 /app/*              /index.html              200
 /login              /index.html              200
 /delete-account     /index.html              200
