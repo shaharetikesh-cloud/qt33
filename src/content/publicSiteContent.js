@@ -1,4 +1,4 @@
-import { SITE_URL, SUPPORT_EMAIL } from '../components/public/publicNavLinks.js'
+import { SITE_URL, SUPPORT_EMAIL, marketingCanonical } from '../components/public/publicNavLinks.js'
 
 /** @typedef {{ heading: string, paragraphs?: string[], list?: string[] }} GuideSection */
 /** @typedef {{ question: string, answer: string }} FaqItem */
@@ -10,7 +10,7 @@ export const PUBLIC_PAGES = {
     title: 'How QT33 Works — Step-by-Step Substation Workflow',
     description:
       'Learn how QT33 handles login, substation setup, daily log register, interruptions, registers, monthly reports, backup, and connected vs offline use.',
-    canonical: `${SITE_URL}/how-it-works`,
+    canonical: marketingCanonical('how-it-works'),
     sections: /** @type {GuideSection[]} */ ([
       {
         heading: 'Overview: what QT33 does every day',
@@ -99,7 +99,7 @@ export const PUBLIC_PAGES = {
     title: 'QT33 Operator Guide — Daily Work at 33 KV Substations',
     description:
       'Practical guide for Indian utility substation operators: DLR hourly readings, feeder entries, interruptions, shift handover, validation tips, monthly reports, and backup safety.',
-    canonical: `${SITE_URL}/operator-guide`,
+    canonical: marketingCanonical('operator-guide'),
     sections: /** @type {GuideSection[]} */ ([
       {
         heading: 'Who this guide is for',
@@ -188,7 +188,7 @@ export const PUBLIC_PAGES = {
     title: 'QT33 FAQ — Accounts, Offline App, Reports, Privacy',
     description:
       'Frequently asked questions about QT33 for MSEDCL-style substations: web vs Android, internet, backups, PDF export, official disclaimer, ads, and support.',
-    canonical: `${SITE_URL}/faq`,
+    canonical: marketingCanonical('faq'),
     items: /** @type {FaqItem[]} */ ([
       {
         question: 'What is QT33?',
@@ -307,7 +307,7 @@ export const PUBLIC_PAGES = {
     title: 'QT33 Features — DLR, Registers, Reports, Connected & Offline Apps',
     description:
       'Detailed QT33 modules: daily log register, interruptions, battery and fault registers, maintenance, charge handover, monthly reports, backup, connected and offline Android.',
-    canonical: `${SITE_URL}/features`,
+    canonical: marketingCanonical('features'),
     sections: /** @type {GuideSection[]} */ ([
       {
         heading: 'Daily Log Register (DLR) module',
@@ -389,7 +389,7 @@ export const PUBLIC_PAGES = {
     title: 'About QT33 — 33 KV Substation Record Management',
     description:
       'Why QT33 was built for utility operators, problems it solves at 33 KV substations, and how it helps monthly reporting and audits.',
-    canonical: `${SITE_URL}/about`,
+    canonical: marketingCanonical('about'),
     sections: /** @type {GuideSection[]} */ ([
       {
         heading: 'Why QT33 was created',
@@ -440,7 +440,7 @@ export const PUBLIC_PAGES = {
     title: 'Contact QT33 Support',
     description:
       'Contact QT33 for product support, privacy requests, and account help. Email, website, response expectations, and independent-tool notice.',
-    canonical: `${SITE_URL}/contact`,
+    canonical: marketingCanonical('contact'),
     sections: /** @type {GuideSection[]} */ ([
       {
         heading: 'Support email',
@@ -484,7 +484,7 @@ export const PUBLIC_PAGES = {
     title: 'QT33 Terms and Conditions',
     description:
       'Terms of use for QT33: acceptable use, data accuracy, backups, connected vs offline data, advertisements, limitation of liability, and contact.',
-    canonical: `${SITE_URL}/terms`,
+    canonical: marketingCanonical('terms'),
     lastUpdated: '29 May 2026',
     sections: /** @type {GuideSection[]} */ ([
       {

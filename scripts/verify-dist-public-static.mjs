@@ -55,7 +55,7 @@ async function main() {
       if (wordCount < minWords) {
         errors.push(`${slug}/index.html: only ~${wordCount} words (expected ${minWords}+)`)
       }
-      const expectedCanonical = `https://qt33.in/${slug}`
+      const expectedCanonical = `https://qt33.in/${slug}/`
       if (!text.includes(`<link rel="canonical" href="${expectedCanonical}"`)) {
         errors.push(`${slug}/index.html: canonical must be ${expectedCanonical}`)
       }
@@ -96,8 +96,11 @@ async function main() {
     if (sitemap.includes('.html</loc>')) {
       errors.push('sitemap.xml: must use extensionless URLs only')
     }
-    if (!sitemap.includes('<loc>https://qt33.in/how-it-works</loc>')) {
-      errors.push('sitemap.xml: missing extensionless how-it-works URL')
+    if (!sitemap.includes('<loc>https://qt33.in/how-it-works/</loc>')) {
+      errors.push('sitemap.xml: missing how-it-works trailing-slash URL')
+    }
+    if (sitemap.includes('.html</loc>')) {
+      errors.push('sitemap.xml: must not list .html URLs')
     }
   } catch {
     /* already reported */
@@ -120,14 +123,26 @@ async function main() {
     if (/^\s*\/\*\s+\/index\.html\s+200\s*$/m.test(redirects)) {
       errors.push('_redirects: must not use /* /index.html 200')
     }
-    if (/\/how-it-works\s+\/how-it-works\.html\s+200/.test(redirects)) {
-      errors.push('_redirects: must not rewrite extensionless paths to .html')
+    if (/\/how-it-works/.test(redirects)) {
+      errors.push('_redirects: must not mention /how-it-works (static directory only)')
+    }
+    if (/\/sitemap\.xml/.test(redirects) || /\/robots\.txt/.test(redirects)) {
+      errors.push('_redirects: must not rewrite sitemap.xml or robots.txt')
     }
     if (!redirects.includes('/app/*')) {
       errors.push('_redirects: missing /app/* SPA rewrite')
     }
   } catch {
     errors.push('_redirects: not found in dist/')
+  }
+
+  try {
+    const routes = await readText(path.join(dist, '_routes.json'))
+    if (/"include":\s*\[\s*"\/\*"\s*\]/.test(routes)) {
+      errors.push('_routes.json: include must be empty (no /* Functions routing)')
+    }
+  } catch {
+    errors.push('_routes.json: not found in dist/')
   }
 
   if (errors.length) {

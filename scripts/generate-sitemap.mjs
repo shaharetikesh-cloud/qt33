@@ -10,8 +10,8 @@ const lastmod = new Date().toISOString().slice(0, 10)
 
 const paths = [
   '/',
-  ...Object.values(PUBLIC_PAGES).map((p) => `/${p.slug}`),
-  '/privacy-policy',
+  ...Object.values(PUBLIC_PAGES).map((p) => `/${p.slug}/`),
+  '/privacy-policy/',
   '/reports-guide',
   '/dlr-guide',
   '/delete-account',
@@ -37,4 +37,4 @@ ${urls}
 `
 
 await writeFile(path.join(root, 'public', 'sitemap.xml'), xml, 'utf8')
-console.log('[generate-sitemap] public/sitemap.xml (extensionless URLs)')
+console.log('[generate-sitemap] public/sitemap.xml (trailing-slash directory URLs)')

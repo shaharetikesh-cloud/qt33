@@ -29,8 +29,10 @@ Expected:
 
 1. **Robots.txt**: If “Cloudflare Managed robots” is enabled and overrides your file, disable it for this zone or ensure `dist/robots.txt` is deployed (custom file should take precedence when present).
 2. **SPA fallback**: Do not add a second catch-all in the dashboard if `public/_redirects` already ends with `/* /index.html 200`.
-3. **Functions**: `public/_routes.json` excludes static paths from Pages Functions so they are not intercepted.
+3. **Functions**: `public/_routes.json` uses `"include": []` (no Functions). Excludes list documents static paths for future use.
 4. **Redirects**: Never add `/* /index.html 200`; Cloudflare ignores it and static files may fall through incorrectly.
+5. **Trailing slash**: Canonical URLs and nav links use `/how-it-works/` style paths to match Cloudflare directory redirects (avoids canonical redirect loops).
+6. **Robots.txt**: Disable **Cloudflare Managed robots.txt** in the zone dashboard so `dist/robots.txt` is served as plain text only.
 
 ## Static marketing pages (extensionless)
 

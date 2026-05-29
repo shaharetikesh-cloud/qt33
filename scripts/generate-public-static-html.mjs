@@ -1,8 +1,8 @@
 /**
  * Generates crawler-friendly static HTML at extensionless paths:
- * public/{slug}/index.html (Cloudflare Pages serves /slug without .html redirects).
+ * public/{slug}/index.html (Cloudflare Pages serves /slug/ without .html redirects).
  */
-import { copyFile, mkdir, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PUBLIC_HEADER_NAV, SITE_URL, SUPPORT_EMAIL } from '../src/components/public/publicNavLinks.js'
@@ -107,16 +107,22 @@ async function writeExtensionlessPage(page, html) {
   const pageDir = path.join(publicDir, page.slug)
   await mkdir(pageDir, { recursive: true })
   await writeFile(path.join(pageDir, 'index.html'), html, 'utf8')
-  await mkdir(mirrorsDir, { recursive: true })
-  await writeFile(path.join(mirrorsDir, `${page.slug}.html`), html, 'utf8')
+
+  const mirrorDir = path.join(mirrorsDir, page.slug)
+  await mkdir(mirrorDir, { recursive: true })
+  await writeFile(path.join(mirrorDir, 'index.html'), html, 'utf8')
 }
 
-async function removeLegacyRootHtml(slug) {
-  const legacy = path.join(publicDir, `${slug}.html`)
-  try {
-    await unlink(legacy)
-  } catch {
-    /* already removed */
+async function removeLegacyArtifacts(slug) {
+  for (const legacy of [
+    path.join(publicDir, `${slug}.html`),
+    path.join(mirrorsDir, `${slug}.html`),
+  ]) {
+    try {
+      await unlink(legacy)
+    } catch {
+      /* already removed */
+    }
   }
 }
 
@@ -130,17 +136,30 @@ async function main() {
     }
     const html = renderPage(page, body)
     await writeExtensionlessPage(page, html)
-    await removeLegacyRootHtml(page.slug)
+    await removeLegacyArtifacts(page.slug)
   }
 
   const privacyDir = path.join(publicDir, 'privacy-policy')
+  const privacyMirrorDir = path.join(mirrorsDir, 'privacy-policy')
   await mkdir(privacyDir, { recursive: true })
-  const privacyLegacyMirror = path.join(mirrorsDir, 'privacy-policy.html')
-  await copyFile(privacyLegacyMirror, path.join(privacyDir, 'index.html'))
-  await removeLegacyRootHtml('privacy-policy')
+  await mkdir(privacyMirrorDir, { recursive: true })
+
+  const privacyLegacyHtml = path.join(mirrorsDir, 'privacy-policy.html')
+  let privacyHtml = await readFile(privacyLegacyHtml, 'utf8').catch(() => null)
+  if (privacyHtml) {
+    privacyHtml = privacyHtml
+      .replace(
+        /<link rel="canonical" href="https:\/\/qt33\.in\/privacy-policy\/?" \/>/,
+        '<link rel="canonical" href="https://qt33.in/privacy-policy/" />',
+      )
+      .replace(/href="\/privacy-policy\/?"/g, 'href="/privacy-policy/"')
+    await writeFile(path.join(privacyDir, 'index.html'), privacyHtml, 'utf8')
+    await writeFile(path.join(privacyMirrorDir, 'index.html'), privacyHtml, 'utf8')
+    await removeLegacyArtifacts('privacy-policy')
+  }
 
   console.log(
-    `[generate-public-static-html] Wrote ${MARKETING_SLUGS.length + 1} extensionless routes under public/{slug}/index.html`,
+    `[generate-public-static-html] Wrote ${MARKETING_SLUGS.length + 1} routes at public/{slug}/index.html (no root .html files)`,
   )
 }
 
