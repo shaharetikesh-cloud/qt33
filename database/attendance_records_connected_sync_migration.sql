@@ -17,17 +17,37 @@ alter table public.attendance_records add column if not exists deleted boolean d
 alter table public.attendance_records add column if not exists owner_user_id text;
 alter table public.attendance_records add column if not exists device_id text;
 
--- Backfill record_date from legacy date column when needed.
-update public.attendance_records
-set record_date = coalesce(
-  record_date,
-  date,
-  nullif(payload->>'record_date', '')::date,
-  nullif(payload->>'recordDate', '')::date,
-  (updated_at at time zone 'utc')::date,
-  current_date
-)
-where record_date is null;
+-- Backfill record_date from legacy date column when present.
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'attendance_records' and column_name = 'date'
+  ) then
+    execute $sql$
+      update public.attendance_records
+      set record_date = coalesce(
+        record_date,
+        date,
+        nullif(payload->>'record_date', '')::date,
+        nullif(payload->>'recordDate', '')::date,
+        (updated_at at time zone 'utc')::date,
+        current_date
+      )
+      where record_date is null
+    $sql$;
+  else
+    update public.attendance_records
+    set record_date = coalesce(
+      record_date,
+      nullif(payload->>'record_date', '')::date,
+      nullif(payload->>'recordDate', '')::date,
+      (updated_at at time zone 'utc')::date,
+      current_date
+    )
+    where record_date is null;
+  end if;
+end $$;
 
 -- Legacy columns: nullable so app upserts are not blocked.
 do $$
@@ -49,7 +69,7 @@ end $$;
 
 -- record_date is the canonical date for Connected sync.
 update public.attendance_records
-set record_date = coalesce(record_date, date, current_date)
+set record_date = coalesce(record_date, current_date)
 where record_date is null;
 
 alter table public.attendance_records alter column record_date set not null;
@@ -74,29 +94,34 @@ alter table public.attendance_records add constraint attendance_shift_check
   );
 
 -- Optional: keep legacy date in sync when app writes record_date only.
-create or replace function public.sync_attendance_records_legacy_date()
-returns trigger
-language plpgsql
-as $$
+do $$
 begin
-  if new.record_date is not null then
-    if exists (
-      select 1 from information_schema.columns
-      where table_schema = 'public'
-        and table_name = 'attendance_records'
-        and column_name = 'date'
-    ) then
-      new.date := coalesce(new.date, new.record_date);
-    end if;
-  end if;
-  return new;
-end;
-$$;
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'attendance_records' and column_name = 'date'
+  ) then
+    execute $sql$
+      create or replace function public.sync_attendance_records_legacy_date()
+      returns trigger
+      language plpgsql
+      as $body$
+      begin
+        if new.record_date is not null then
+          new.date := coalesce(new.date, new.record_date);
+        end if;
+        return new;
+      end;
+      $body$
+    $sql$;
 
-drop trigger if exists trg_attendance_records_sync_legacy_date on public.attendance_records;
-create trigger trg_attendance_records_sync_legacy_date
-  before insert or update of record_date, date on public.attendance_records
-  for each row execute function public.sync_attendance_records_legacy_date();
+    execute 'drop trigger if exists trg_attendance_records_sync_legacy_date on public.attendance_records';
+    execute $sql$
+      create trigger trg_attendance_records_sync_legacy_date
+        before insert or update of record_date, date on public.attendance_records
+        for each row execute function public.sync_attendance_records_legacy_date()
+    $sql$;
+  end if;
+end $$;
 
 create index if not exists attendance_records_substation_record_date_idx
   on public.attendance_records (substation_id, record_date desc);

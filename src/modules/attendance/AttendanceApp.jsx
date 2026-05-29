@@ -1711,7 +1711,7 @@ function AttendanceEditor({ state, record, updateRecord, employees, attendanceUs
   };
   const queueAttendanceSync = (employeeId, day, value, channel) => {
     const employee = employees.find((emp) => emp.id === employeeId);
-    const substationId = String(record.substationId || attendanceUserCtx?.substationId || '').trim();
+    const substationId = String(attendanceUserCtx?.substationId || record.substationId || '').trim();
     if (!employee || !substationId) {
       return;
     }
