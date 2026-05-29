@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "description": "Do not run Pages Functions on static public assets (Cloudflare Pages).",
+  "include": ["/*"],
+  "exclude": [
+    "/sitemap.xml",
+    "/robots.txt",
+    "/app-ads.txt",
+    "/static-page.css",
+    "/favicon.svg",
+    "/manifest.webmanifest",
+    "/sw.js",
+    "/about.html",
+    "/features.html",
+    "/how-it-works.html",
+    "/operator-guide.html",
+    "/faq.html",
+    "/contact.html",
+    "/terms.html",
+    "/privacy-policy.html",
+    "/about",
+    "/features",
+    "/how-it-works",
+    "/operator-guide",
+    "/faq",
+    "/contact",
+    "/terms",
+    "/privacy-policy",
+    "/mirrors/*",
+    "/assets/*",
+    "/icons.svg"
+  ]
+}

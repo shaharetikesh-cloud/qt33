@@ -3,24 +3,69 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>QT33 FAQ</title>
-    <link rel="stylesheet" href="../static-page.css" />
+    <title>QT33 FAQ — Accounts, Offline App, Reports, Privacy</title>
+    <meta name="description" content="Frequently asked questions about QT33 for MSEDCL-style substations: web vs Android, internet, backups, PDF export, official disclaimer, ads, and support." />
+    <link rel="canonical" href="https://qt33.in/faq" />
+    <link rel="stylesheet" href="/static-page.css" />
   </head>
   <body>
-    <header class="site"><strong>QT33.in</strong></header>
+    <header class="site">
+      <strong><a href="/">QT33.in</a></strong>
+      <nav aria-label="Site">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/features">Features</a>
+        <a href="/how-it-works">How it works</a>
+        <a href="/operator-guide">Guides</a>
+        <a href="/faq">FAQ</a>
+        <a href="/contact">Contact</a>
+        <a href="/privacy-policy">Privacy Policy</a>
+        <a href="/terms">Terms</a>
+        <a href="/login">Login</a>
+      </nav>
+    </header>
     <main class="wrap">
       <article class="card">
-        <h1>FAQ</h1>
-        <h2>Who creates my login?</h2>
-        <p>A main admin or substation admin creates connected accounts and assigns substations.</p>
-        <h2>How do I delete my account?</h2>
-        <p>Session → Delete My Account after login, or see delete account information on this site.</p>
-        <h2>Are ads shown in reports?</h2>
-        <p>No. Ads are limited to public information pages on the website, not workspace or print views.</p>
-        <h2>Contact</h2>
-        <p>shaharetikesh@gmail.com</p>
+        <h1>Frequently asked questions</h1>
+        <p class="lead">Frequently asked questions about QT33 for MSEDCL-style substations: web vs Android, internet, backups, PDF export, official disclaimer, ads, and support.</p>
+        
+        <section class="faq-item"><h2>What is QT33?</h2><p>QT33 is independent software for 33 KV substation daily records: DLR, interruptions, battery, faults, maintenance, charge handover, and monthly reports. It is designed around real utility registers used in Maharashtra and similar DISCOM workflows.</p></section>
+<section class="faq-item"><h2>Who can use QT33?</h2><p>Substation operators, shift in-charges, and admins assigned by your organization. Connected mode requires an admin-created account. Offline Android can be used by a single operator without cloud login.</p></section>
+<section class="faq-item"><h2>What is the difference between Web, Connected Android, and Offline Android?</h2><p>The web workspace runs in a browser with multi-user sync. Connected Android uses the same cloud account and data. Offline Android stores everything locally on one device without Firebase login for daily entry.</p></section>
+<section class="faq-item"><h2>Is internet required?</h2><p>Connected web and Connected Android need internet for sign-in and sync. Offline Android works without internet after installation. You may cache some web pages in the browser, but operational sync needs connectivity.</p></section>
+<section class="faq-item"><h2>Where is my data stored?</h2><p>Connected mode: authentication via Firebase; operational records and profiles in Supabase as described in the Privacy Policy. Offline mode: local database on the device until you export or clear storage.</p></section>
+<section class="faq-item"><h2>How do I export PDF reports?</h2><p>Open Report Center, choose month and report type, preview the layout, then use Print or Export PDF from the report actions. Ensure masters and the report footer are configured first.</p></section>
+<section class="faq-item"><h2>How do I take a backup?</h2><p>Offline Android: use Export Backup in app settings and save the file safely. Connected: follow admin export tools if enabled; rely on cloud sync plus organizational backup policy.</p></section>
+<section class="faq-item"><h2>How do I restore or import data?</h2><p>Offline: use Import Backup and select a file you exported earlier. Verify record counts after import. Connected imports are admin-controlled—contact your substation admin before merging files.</p></section>
+<section class="faq-item"><h2>What happens if I uninstall the app?</h2><p>Offline: local data is removed unless you exported a backup first. Connected: cloud data remains; reinstall and sign in to sync again. Always export before uninstalling.</p></section>
+<section class="faq-item"><h2>Is login required?</h2><p>Yes for connected web and Connected Android. No for daily entry in Offline Android (single-user local profile). Public website pages do not require login.</p></section>
+<section class="faq-item"><h2>Is QT33 official MSEDCL software?</h2><p>No. QT33 is an independent digital record management tool. It is not published, endorsed, or maintained by MSEDCL or any utility unless your department formally approves it in writing. Official registers and approvals remain per your circle orders.</p></section>
+<section class="faq-item"><h2>How do I contact support?</h2><p>Email shaharetikesh@gmail.com with username, substation name, module name, and screenshots if possible. Use the Contact page for privacy or account deletion questions.</p></section>
+<section class="faq-item"><h2>How do I delete my connected account?</h2><p>After login, open Session → Delete My Account, type DELETE, and confirm. Admins can also remove users from User Management. See Delete account information on this site.</p></section>
+<section class="faq-item"><h2>Are advertisements shown inside the workspace?</h2><p>No. Google AdSense, when enabled, may appear only on public informational pages such as About or guides—not on login, /app, dashboards, data-entry forms, modals, or print layouts.</p></section>
+<section class="faq-item"><h2>Does QT33 sell my operational data?</h2><p>No sale of personal operational data for ads. Ad partners may use cookies on public pages per the Privacy Policy. Operational records stay in your tenant (cloud) or on your device (offline).</p></section>
+<section class="faq-item"><h2>Can I use QT33 without assigning a substation?</h2><p>Operators need an assigned substation in connected mode to enter data. Admins configure assignment during user setup.</p></section>
+<section class="faq-item"><h2>Why do feeder names look wrong in reports?</h2><p>Usually masters were updated after entries were saved, or the wrong substation is selected. Fix masters, then correct entries on the affected operational dates before regenerating reports.</p></section>
+<section class="faq-item"><h2>Can multiple operators edit the same date?</h2><p>In connected mode, yes—with role permissions. Coordinate by shift to avoid duplicate interruptions. Use handover notes to communicate pending edits.</p></section>
+<section class="faq-item"><h2>Is QT33 free?</h2><p>Product licensing depends on deployment arranged with your organization or the publisher. Public website access to guides is free; workspace access requires credentials.</p></section>
+<section class="faq-item"><h2>What browsers are supported?</h2><p>Recent Chrome, Edge, or Firefox on desktop and Android. Enable JavaScript. For best results use a stable connection when saving in connected mode.</p></section>
+<section class="faq-item"><h2>Where is the Privacy Policy?</h2><p>Read https://qt33.in/privacy-policy for data categories, retention, Firebase/Supabase roles, and account deletion.</p></section>
+<section class="faq-item"><h2>Who is responsible for data accuracy?</h2><p>Operators and authorized admins entering data are responsible for accuracy. QT33 validates formats but cannot judge engineering correctness of readings.</p></section>
       </article>
     </main>
-    <footer class="site wrap"><a href="./contact.html">Contact</a><a href="/privacy-policy">Privacy</a></footer>
+    <footer class="site wrap">
+      <p>Contact: <a href="mailto:shaharetikesh@gmail.com">shaharetikesh@gmail.com</a> · <a href="https://qt33.in">https://qt33.in</a></p>
+      <nav class="footer-nav" aria-label="Footer">
+      <a href="/">Home</a>
+      <a href="/about">About</a>
+      <a href="/features">Features</a>
+      <a href="/how-it-works">How it works</a>
+      <a href="/operator-guide">Guides</a>
+      <a href="/faq">FAQ</a>
+      <a href="/contact">Contact</a>
+      <a href="/privacy-policy">Privacy Policy</a>
+      <a href="/terms">Terms</a>
+      </nav>
+    </footer>
   </body>
 </html>

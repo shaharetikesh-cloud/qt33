@@ -4,6 +4,7 @@ import { isOfflineLocalSingleUserProfile } from './runtimeConfig'
 
 /** Routes that may load the AdSense script and manual units (publisher content pages only). */
 export const ADSENSE_ALLOWED_ROUTES = new Set([
+  '/',
   '/about',
   '/features',
   '/how-it-works',
@@ -12,6 +13,13 @@ export const ADSENSE_ALLOWED_ROUTES = new Set([
   '/dlr-guide',
   '/faq',
 ])
+
+/** Routes that must never load AdSense (forms, workspace, auth). */
+export const ADSENSE_BLOCKED_ROUTE_PREFIXES = [
+  '/login',
+  '/app',
+  '/dashboard',
+]
 
 export const ADSENSE_SCRIPT_ID = 'qt33-adsense-script'
 
@@ -27,8 +35,19 @@ export function normalizePublicPath(pathname = '') {
   return path.endsWith('/') && path.length > 1 ? path.slice(0, -1) : path
 }
 
+export function isAdsenseRouteBlocked(pathname) {
+  const path = normalizePublicPath(pathname)
+  return ADSENSE_BLOCKED_ROUTE_PREFIXES.some(
+    (prefix) => path === prefix || path.startsWith(`${prefix}/`),
+  )
+}
+
 export function isAdsenseRouteAllowed(pathname) {
-  return ADSENSE_ALLOWED_ROUTES.has(normalizePublicPath(pathname))
+  const path = normalizePublicPath(pathname)
+  if (isAdsenseRouteBlocked(path)) {
+    return false
+  }
+  return ADSENSE_ALLOWED_ROUTES.has(path)
 }
 
 export function canLoadAdsense(pathname) {

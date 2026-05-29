@@ -1,4 +1,30 @@
-/about.html /mirrors/about.html 200
-/privacy-policy.html /mirrors/privacy-policy.html 200
-/app-ads.txt /app-ads.txt 200
-/* /index.html 200
+# SEO and plain-text files (must be before SPA fallback)
+/sitemap.xml       /sitemap.xml       200
+/robots.txt        /robots.txt        200
+/app-ads.txt       /app-ads.txt       200
+/static-page.css   /static-page.css   200
+/favicon.svg       /favicon.svg       200
+/manifest.webmanifest /manifest.webmanifest 200
+
+# Public marketing pages — extensionless URLs serve static HTML
+/about             /about.html             200
+/features          /features.html          200
+/how-it-works      /how-it-works.html      200
+/operator-guide    /operator-guide.html    200
+/faq               /faq.html               200
+/contact           /contact.html           200
+/terms             /terms.html             200
+/privacy-policy    /privacy-policy.html    200
+
+# Explicit .html paths (static files in dist root)
+/about.html             /about.html             200
+/features.html          /features.html          200
+/how-it-works.html      /how-it-works.html      200
+/operator-guide.html    /operator-guide.html    200
+/faq.html               /faq.html               200
+/contact.html           /contact.html           200
+/terms.html             /terms.html             200
+/privacy-policy.html    /privacy-policy.html    200
+
+# SPA fallback for app routes only (after all static rules above)
+/*                 /index.html            200

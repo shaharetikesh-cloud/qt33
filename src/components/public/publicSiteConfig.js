@@ -1,4 +1,5 @@
 export const PUBLIC_FOOTER_LINKS = [
+  { to: '/', label: 'Home' },
   { to: '/about', label: 'About' },
   { to: '/features', label: 'Features' },
   { to: '/how-it-works', label: 'How it works' },

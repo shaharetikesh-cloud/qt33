@@ -1,0 +1,19 @@
+User-agent: *
+Allow: /
+Allow: /about
+Allow: /features
+Allow: /how-it-works
+Allow: /operator-guide
+Allow: /reports-guide
+Allow: /dlr-guide
+Allow: /faq
+Allow: /contact
+Allow: /terms
+Allow: /privacy-policy
+Allow: /delete-account
+Disallow: /login
+Disallow: /app
+Disallow: /dashboard
+Disallow: /api/
+
+Sitemap: https://qt33.in/sitemap.xml

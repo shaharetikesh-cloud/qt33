@@ -3,53 +3,67 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>About QT33 — 33 KV Substation Records</title>
-    <meta
-      name="description"
-      content="About QT33.in software for 33 KV substation DLR, faults, maintenance, and monthly reporting."
-    />
+    <title>About QT33 — 33 KV Substation Record Management</title>
+    <meta name="description" content="Why QT33 was built for utility operators, problems it solves at 33 KV substations, and how it helps monthly reporting and audits." />
     <link rel="canonical" href="https://qt33.in/about" />
-    <link rel="stylesheet" href=".../static-page.css" />
+    <link rel="stylesheet" href="/static-page.css" />
   </head>
   <body>
     <header class="site">
-      <strong>QT33.in</strong>
-      <nav>
+      <strong><a href="/">QT33.in</a></strong>
+      <nav aria-label="Site">
         <a href="/">Home</a>
+        <a href="/about">About</a>
         <a href="/features">Features</a>
         <a href="/how-it-works">How it works</a>
+        <a href="/operator-guide">Guides</a>
+        <a href="/faq">FAQ</a>
+        <a href="/contact">Contact</a>
+        <a href="/privacy-policy">Privacy Policy</a>
+        <a href="/terms">Terms</a>
         <a href="/login">Login</a>
       </nav>
     </header>
     <main class="wrap">
       <article class="card">
-        <p class="meta">Static mirror — interactive app: <a href="/about">qt33.in/about</a></p>
         <h1>About QT33</h1>
-        <p>
-          QT33 supports desk and field staff at 33 KV substations who maintain daily operational
-          evidence for audits, shift handovers, and monthly reviews. The product replaces
-          inconsistent spreadsheets with validated forms, substation snapshots on each record, and
-          role-aware visibility.
-        </p>
-        <h2>Connected and offline products</h2>
-        <ul>
-          <li>QT33 web workspace and Connected Android app — multi-user sync with Firebase and Supabase.</li>
-          <li>QT33 Offline Android app — single-user local database with optional backup export.</li>
-        </ul>
-        <p>
-          Both products share operational modules: DLR, interruptions, battery, maintenance, faults,
-          charge handover, and printable reports.
-        </p>
+        <p class="lead">Why QT33 was built for utility operators, problems it solves at 33 KV substations, and how it helps monthly reporting and audits.</p>
+        
+        <section><h2>Why QT33 was created</h2>
+<p>Substation teams across Maharashtra-style distribution utilities carry a heavy daily paperwork load: DLR charts, interruption minutes, battery logs, fault sheets, maintenance notes, and month-end bundles for subdivision review. Paper registers remain official in many circles, but copies fade, handwriting varies, and totals are re-typed into Excel at month end—introducing delays and errors.</p>
+<p>QT33 was created to give operators a single disciplined workspace that mirrors familiar registers while adding validation, substation snapshots on each save, and printable monthly layouts. The goal is not to replace engineering judgment but to reduce transcription fatigue and make audits faster.</p></section>
+<section><h2>Problems operators face without structured software</h2>
+<p>QT33 addresses these with date-aware forms, feeder masters, saved-record review, role-based access, and Report Center previews before print.</p>
+<ul>
+<li>Hourly readings scattered across multiple notebooks.</li>
+<li>Interruption minutes that do not match DLR totals.</li>
+<li>Missing feeder names on month-end Excel summaries.</li>
+<li>No clear record of who entered data after a shift dispute.</li>
+<li>Late month-end packs because data was incomplete on day 25.</li>
+<li>Risk of data loss when only one person holds the Excel file.</li>
+</ul></section>
+<section><h2>How QT33 helps monthly reporting</h2>
+<p>When daily entry is complete, Report Center aggregates the month automatically: consumption, interruptions, energy balance, and completeness indicators highlight gaps before you walk to the subdivision office. Operators spend less time summing columns manually; admins spend less time chasing missing dates.</p>
+<p>Print and PDF outputs use your configured footer so submitted sheets look familiar to reviewers. Connected mode lets subdivision staff with rights review the same numbers without re-collecting paper.</p></section>
+<section><h2>Independent tool disclaimer</h2>
+<p>QT33 is an independent product. It is not official MSEDCL software unless your department explicitly adopts it. Always follow your circle orders for authoritative registers and approvals.</p></section>
+<section><h2>Connected and offline choice</h2>
+<p>Teams with reliable internet and multiple operators should use connected web or Connected Android. Single-operator yards with strict local-only policies should use Offline Android with disciplined backup exports. Both share vocabulary so training materials apply to either path.</p></section>
       </article>
     </main>
     <footer class="site wrap">
-      <a href="/about">About (app)</a>
+      <p>Contact: <a href="mailto:shaharetikesh@gmail.com">shaharetikesh@gmail.com</a> · <a href="https://qt33.in">https://qt33.in</a></p>
+      <nav class="footer-nav" aria-label="Footer">
+      <a href="/">Home</a>
+      <a href="/about">About</a>
       <a href="/features">Features</a>
+      <a href="/how-it-works">How it works</a>
       <a href="/operator-guide">Guides</a>
       <a href="/faq">FAQ</a>
       <a href="/contact">Contact</a>
       <a href="/privacy-policy">Privacy Policy</a>
       <a href="/terms">Terms</a>
+      </nav>
     </footer>
   </body>
 </html>

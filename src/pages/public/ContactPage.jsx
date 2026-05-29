@@ -1,40 +1,52 @@
+import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import PublicSiteLayout from '../../components/PublicSiteLayout'
+import { PUBLIC_PAGES } from '../../content/publicSiteContent'
+
+const page = PUBLIC_PAGES.contact
 
 export default function ContactPage() {
+  useEffect(() => {
+    document.title = page.title
+    let meta = document.querySelector('meta[name="description"]')
+    if (!meta) {
+      meta = document.createElement('meta')
+      meta.setAttribute('name', 'description')
+      document.head.appendChild(meta)
+    }
+    meta.setAttribute('content', page.description)
+    let link = document.querySelector('link[rel="canonical"]')
+    if (!link) {
+      link = document.createElement('link')
+      link.setAttribute('rel', 'canonical')
+      document.head.appendChild(link)
+    }
+    link.setAttribute('href', page.canonical)
+  }, [])
+
   return (
-    <PublicSiteLayout
-      title="Contact"
-      description="Reach the QT33 team for support, privacy requests, and account help."
-    >
+    <PublicSiteLayout title={page.h1} description={page.description}>
+      {page.sections.map((section) => (
+        <section key={section.heading} className="content-card">
+          <h2>{section.heading}</h2>
+          {section.paragraphs?.map((paragraph) => (
+            <p key={paragraph.slice(0, 48)}>{paragraph}</p>
+          ))}
+          {section.list?.length ? (
+            <ul>
+              {section.list.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ))}
       <section className="content-card">
-        <h2>Email</h2>
+        <h2>Account deletion</h2>
         <p>
-          General support and privacy requests:{' '}
-          <a href="mailto:shaharetikesh@gmail.com">shaharetikesh@gmail.com</a>
+          Connected users: <Link to="/delete-account">Delete account information</Link> or Session
+          → Delete My Account after login.
         </p>
-        <p className="muted-copy">Website: <a href="https://qt33.in">https://qt33.in</a></p>
-      </section>
-
-      <section className="content-card">
-        <h2>Account and deletion</h2>
-        <p>
-          For connected accounts, try Session → Delete My Account after login. For step-by-step
-          instructions, see <Link to="/delete-account">Delete account information</Link>.
-        </p>
-        <p>
-          Substation admins can reset passwords and disable users from User Management inside the
-          workspace.
-        </p>
-      </section>
-
-      <section className="content-card">
-        <h2>Before you write</h2>
-        <ul>
-          <li>Include your username and assigned substation.</li>
-          <li>Describe the module (DLR, faults, reports, etc.).</li>
-          <li>Note operational date and browser or app version if reporting a bug.</li>
-        </ul>
       </section>
     </PublicSiteLayout>
   )

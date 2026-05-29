@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>QT33 Operator Guide — Daily Work at 33 KV Substations</title>
+    <meta name="description" content="Practical guide for Indian utility substation operators: DLR hourly readings, feeder entries, interruptions, shift handover, validation tips, monthly reports, and backup safety." />
+    <link rel="canonical" href="https://qt33.in/operator-guide" />
+    <link rel="stylesheet" href="/static-page.css" />
+  </head>
+  <body>
+    <header class="site">
+      <strong><a href="/">QT33.in</a></strong>
+      <nav aria-label="Site">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/features">Features</a>
+        <a href="/how-it-works">How it works</a>
+        <a href="/operator-guide">Guides</a>
+        <a href="/faq">FAQ</a>
+        <a href="/contact">Contact</a>
+        <a href="/privacy-policy">Privacy Policy</a>
+        <a href="/terms">Terms</a>
+        <a href="/login">Login</a>
+      </nav>
+    </header>
+    <main class="wrap">
+      <article class="card">
+        <h1>Operator guide</h1>
+        <p class="lead">Practical guide for Indian utility substation operators: DLR hourly readings, feeder entries, interruptions, shift handover, validation tips, monthly reports, and backup safety.</p>
+        
+        <section><h2>Who this guide is for</h2>
+<p>This guide is written for 33 KV substation operators, line staff, and shift in-charges who enter daily operational evidence in QT33. Language is kept simple on purpose—Marathi or Hindi terms used in the yard can be spoken in handover even when the app labels are in English. If you are a new operator, read this once with your senior, then keep the Daily Log screen open during the shift.</p></section>
+<section><h2>What to enter every day (minimum checklist)</h2>
+<ul>
+<li>Confirm operational date and substation on every module before typing.</li>
+<li>DLR hourly readings for the full shift span your office requires.</li>
+<li>Feeder-wise kWh or ampere entries where the chart asks for them.</li>
+<li>All interruptions with correct from/to time and type (LS/BD/EF/OC as applicable).</li>
+<li>Battery log if your checklist says daily (voltage, charger, remarks).</li>
+<li>Any fault, trip, or emergency event on the fault register the same day.</li>
+<li>Maintenance work started or completed on the maintenance register.</li>
+<li>Charge handover note at shift end with pending items clearly written.</li>
+</ul></section>
+<section><h2>DLR hourly readings — practical tips</h2>
+<p>Read meters at the same clock intervals each day (for example on the hour). If a reading is taken late, note the actual time in remarks only if your circle allows—otherwise align to the standard hour slot. Double-check decimal points on kWh meters; a misplaced decimal will distort monthly consumption.</p>
+<p>When a feeder is off load, enter zero or off-state values as trained—do not copy yesterday’s reading. For parallel transformers, follow your substation SOP on which meter represents the DLR chart row.</p></section>
+<section><h2>Feeder kWh and ampere entries</h2>
+<p>Feeder columns must match masters. If you do not see a feeder, stop and ask the admin to add it—do not use “other” remarks as a substitute. Ampere readings on heavily loaded feeders should be compared with rated capacity; unusually high amps without a matching interruption may indicate a recording error.</p></section>
+<section><h2>Interruptions: LS, BD, EF, OC</h2>
+<p>Load shedding (LS) is planned roster interruption. Breakdown (BD) is equipment or line fault. Emergency fault (EF) and over-current (OC) trips should match SCADA or relay indications when available. Always enter from-time first, then to-time after restoration. If restoration time is unknown at handover, enter partial data with a clear remark and complete after restoration.</p></section>
+<section><h2>Shift handover records</h2>
+<p>Outgoing operator writes pending faults, live permits, telecom issues, and abnormal battery readings. Incoming operator reads the note, acknowledges, and only then starts fresh DLR entries for the new shift. Disputes decrease when both names appear on the handover screen.</p></section>
+<section><h2>Common mistakes and validation</h2>
+<p>Use saved-record list screens to verify entries before month-end. View opens read-only detail; edit only if your role allows and policy permits corrections.</p>
+<ul>
+<li>Wrong operational date (yesterday selected) — check date bar first.</li>
+<li>Interruption to-time before from-time — fix before save.</li>
+<li>Feeder selected from another substation — refresh masters assignment.</li>
+<li>Duplicate interruption for the same event — search saved records.</li>
+<li>Missing hours in DLR chart — monthly completeness report will flag gaps.</li>
+<li>Printing reports before correcting the same day’s entries.</li>
+</ul></section>
+<section><h2>Monthly report preparation</h2>
+<p>On the last day of the month, reconcile DLR, interruptions, and faults with the shift diary. Run Report Center for the closed month only after all operational dates are complete. Compare QT33 totals with manual summations for at least one feeder and one interruption type before signing the printout.</p>
+<p>Attach printouts per office habit; QT33 PDF is a convenience copy, not a replacement for official books unless your department approves it.</p></section>
+<section><h2>Backup safety tips (especially offline app)</h2>
+<p>For connected accounts, contact your admin or email shaharetikesh@gmail.com if sync fails—do not reinstall blindly.</p>
+<ul>
+<li>Export backup weekly and after large data entry days.</li>
+<li>Keep two copies: phone storage and email/cloud per IT rules.</li>
+<li>Before uninstalling, export backup and verify file opens.</li>
+<li>Do not share backup files publicly—they contain operational data.</li>
+<li>Label files with substation name and date range.</li>
+</ul></section>
+      </article>
+    </main>
+    <footer class="site wrap">
+      <p>Contact: <a href="mailto:shaharetikesh@gmail.com">shaharetikesh@gmail.com</a> · <a href="https://qt33.in">https://qt33.in</a></p>
+      <nav class="footer-nav" aria-label="Footer">
+      <a href="/">Home</a>
+      <a href="/about">About</a>
+      <a href="/features">Features</a>
+      <a href="/how-it-works">How it works</a>
+      <a href="/operator-guide">Guides</a>
+      <a href="/faq">FAQ</a>
+      <a href="/contact">Contact</a>
+      <a href="/privacy-policy">Privacy Policy</a>
+      <a href="/terms">Terms</a>
+      </nav>
+    </footer>
+  </body>
+</html>

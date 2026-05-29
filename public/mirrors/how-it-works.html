@@ -3,23 +3,85 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>How QT33 Works</title>
-    <link rel="stylesheet" href="../static-page.css" />
+    <title>How QT33 Works — Step-by-Step Substation Workflow</title>
+    <meta name="description" content="Learn how QT33 handles login, substation setup, daily log register, interruptions, registers, monthly reports, backup, and connected vs offline use." />
+    <link rel="canonical" href="https://qt33.in/how-it-works" />
+    <link rel="stylesheet" href="/static-page.css" />
   </head>
   <body>
-    <header class="site"><strong>QT33.in</strong> <nav><a href="./">Home</a><a href="./features.html">Features</a></nav></header>
+    <header class="site">
+      <strong><a href="/">QT33.in</a></strong>
+      <nav aria-label="Site">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/features">Features</a>
+        <a href="/how-it-works">How it works</a>
+        <a href="/operator-guide">Guides</a>
+        <a href="/faq">FAQ</a>
+        <a href="/contact">Contact</a>
+        <a href="/privacy-policy">Privacy Policy</a>
+        <a href="/terms">Terms</a>
+        <a href="/login">Login</a>
+      </nav>
+    </header>
     <main class="wrap">
       <article class="card">
         <h1>How QT33 works</h1>
-        <ol>
-          <li>Admin creates account and assigns substation; operator completes masters setup.</li>
-          <li>Daily DLR, interruptions, battery, faults, and maintenance entries are saved per operational date.</li>
-          <li>Saved records are reviewed from list screens; print layouts exclude navigation and ads.</li>
-          <li>Report Center builds monthly outputs; month-end pack assembles office submission.</li>
-          <li>Users manage privacy from Session including Delete My Account.</li>
-        </ol>
+        <p class="lead">Learn how QT33 handles login, substation setup, daily log register, interruptions, registers, monthly reports, backup, and connected vs offline use.</p>
+        
+        <section><h2>Overview: what QT33 does every day</h2>
+<p>QT33 is a digital record system for 33 KV substation operators. It replaces scattered notebooks and inconsistent Excel sheets with validated screens for the Daily Log Register (DLR), feeder interruptions, battery checks, faults, maintenance, charge handover, and monthly reports. Whether you use the connected web workspace, the Connected Android app with cloud sync, or the Offline Android app that stores everything on the device, the daily workflow is the same: set up your substation once, enter operational data each shift, review saved records, and produce month-end outputs for the office.</p>
+<p>This guide walks through the full lifecycle from first login to PDF export and backup. Read it once when you adopt QT33, then share the Operator Guide with shift staff for day-to-day habits.</p></section>
+<section><h2>1. Login, roles, and offline use</h2>
+<p>In connected mode, an administrator creates your user account and assigns one or more substations. You sign in at qt33.in/login with email or username and password through Firebase Authentication. Your role (main admin, substation admin, or operator) controls which menus appear and whether you can manage users, masters, or only operational entry.</p>
+<p>The QT33 Offline Android app does not require login for daily work: a single operator profile stores all data locally on the phone or tablet. Use offline mode when internet is unreliable or when your office policy allows only on-device storage. Connected and offline products share the same field names so operators can move between them with minimal retraining.</p>
+<ul>
+<li>Connected web: best for desk review, user management, and multi-operator sync.</li>
+<li>Connected Android: same data as web, suited for field rounds with sync when online.</li>
+<li>Offline Android: no cloud account required; backup files are your responsibility.</li>
+</ul></section>
+<section><h2>2. Substation and feeder setup (masters)</h2>
+<p>Before the first DLR entry, complete masters for your assigned substation. This includes organizational hierarchy (division, sub-division, section), substation identity, feeders, power transformers, employees, and the report footer text that prints on monthly sheets. Masters drive every dropdown in the app: you cannot pick a feeder that does not belong to the substation, which prevents many cross-substation mistakes.</p>
+<p>Substation admins usually maintain masters; operators should verify feeder names and transformer tags match the yard nameplates. If a new feeder is commissioned mid-month, add it in masters before entering readings for that feeder.</p></section>
+<section><h2>3. Daily Log Register (DLR) entry</h2>
+<p>Each operational date, open the Daily Log module and confirm the date and substation at the top of the screen. Enter hourly readings in the chart: demand, energy where applicable, and feeder-wise kWh or ampere values according to your office format. QT33 stores a substation snapshot with each save so auditors can see which feeder list was active on that date.</p>
+<p>Complete the full shift span your office expects (typically 24 hourly slots or the intervals defined locally). Partial charts are visible in saved-record review but monthly reports may flag incomplete hours—finish corrections on the same operational date before running month-end reports.</p></section>
+<section><h2>4. Interruption entry (LS, BD, EF, OC)</h2>
+<p>Record feeder interruptions with from-time, to-time, type, and remarks. QT33 calculates duration and rolls interruption minutes into monthly interruption summaries. Use the correct type codes your circle uses (load shedding, breakdown, emergency fault, over-current trip, etc.) so classification reports match official registers.</p>
+<p>If an interruption spans midnight, follow your local SOP: either split across two operational dates or record as one event per office rule, but stay consistent all month.</p></section>
+<section><h2>5. Battery, fault, and maintenance registers</h2>
+<p>Battery register: log bank voltage, charger status, specific gravity or cell checks as per your checklist, and remarks when a bank is under maintenance. Fault register: capture feeder, fault type, cause, restoration time, and duration for the printable fault sheet. Maintenance register: tie work to equipment or bays, describe work done, staff involved, and status (open/closed).</p>
+<p>These registers run in parallel with DLR—they do not replace interruption minutes on the DLR sheet unless your procedure says so. Operators should enter faults and maintenance on the same day the event occurred.</p></section>
+<section><h2>6. Charge handover between shifts</h2>
+<p>At shift change, document outgoing and incoming operator names, pending work, open faults, and acknowledgements. Handover notes reduce disputes about who saw an alarm first and what was left for the next shift. Review the previous shift handover at the start of your own shift before entering new DLR readings.</p></section>
+<section><h2>7. Monthly reports, PDF, and print</h2>
+<p>Report Center builds monthly outputs: consumption summaries, min/max demand, interruption totals, energy balance, feeder load trend, abnormal consumption flags, and data completeness indicators. Select month and substation, preview the layout, then print or export PDF/CSV when numbers match your manual checks.</p>
+<p>Print layouts strip navigation and advertisements so office submission copies are clean. The month-end pack assembles multiple sheets in one workflow for submission to subdivision or circle offices.</p></section>
+<section><h2>8. Backup, export, and import</h2>
+<p>Connected mode relies on cloud sync; admins should still export periodic backups from masters or data tools where available. Offline Android stores data in local database—use Export Backup from settings on a fixed schedule (weekly or before phone replacement) and store the file in a safe folder or email per office IT policy.</p>
+<p>Import restores from a previously exported backup file. Always import on a test device first if you are unsure. Never delete local data until import succeeds and you verify record counts.</p></section>
+<section><h2>9. Connected vs offline workflow summary</h2>
+<p>Connected workflow: login → sync pulls latest masters and records → enter daily data → sync uploads → admins audit → monthly reports from centralized data. Offline workflow: open app → enter daily data locally → export backup file → optional manual transfer to desk for reporting. Choose connected when multiple operators and admins must see the same substation in real time; choose offline when policy or connectivity demands local-only storage.</p>
+<ul>
+<li>Same modules in both products: DLR, interruptions, battery, faults, maintenance, handover, reports.</li>
+<li>Connected requires internet for sign-in and sync; offline works without internet after install.</li>
+<li>Account deletion applies to connected accounts; offline data is removed when you clear app storage or uninstall.</li>
+</ul></section>
       </article>
     </main>
-    <footer class="site wrap"><a href="./operator-guide.html">Operator guide</a><a href="/privacy-policy">Privacy</a></footer>
+    <footer class="site wrap">
+      <p>Contact: <a href="mailto:shaharetikesh@gmail.com">shaharetikesh@gmail.com</a> · <a href="https://qt33.in">https://qt33.in</a></p>
+      <nav class="footer-nav" aria-label="Footer">
+      <a href="/">Home</a>
+      <a href="/about">About</a>
+      <a href="/features">Features</a>
+      <a href="/how-it-works">How it works</a>
+      <a href="/operator-guide">Guides</a>
+      <a href="/faq">FAQ</a>
+      <a href="/contact">Contact</a>
+      <a href="/privacy-policy">Privacy Policy</a>
+      <a href="/terms">Terms</a>
+      </nav>
+    </footer>
   </body>
 </html>

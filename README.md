@@ -66,9 +66,10 @@ This project uses `base: './'` and `HashRouter`, so the output from `npm run bui
 
 ## Cloudflare Pages deployment
 
-- Build command: `npm run build`
+- Build command: `npm run build` (generates static `*.html`, `sitemap.xml`, `robots.txt`, then verifies `dist/`)
 - Output directory: `dist`
 - Environment variables guide: `docs/CLOUDFLARE_PAGES_ENV.md`
+- Static public pages and redirect order: `docs/CLOUDFLARE_PAGES_STATIC_DEPLOY.md`
 
 ## Android APK direction (QT DLR)
 

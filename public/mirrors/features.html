@@ -3,26 +3,76 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>QT33 Features — DLR, Reports, Registers</title>
-    <link rel="stylesheet" href="../static-page.css" />
+    <title>QT33 Features — DLR, Registers, Reports, Connected &amp; Offline Apps</title>
+    <meta name="description" content="Detailed QT33 modules: daily log register, interruptions, battery and fault registers, maintenance, charge handover, monthly reports, backup, connected and offline Android." />
+    <link rel="canonical" href="https://qt33.in/features" />
+    <link rel="stylesheet" href="/static-page.css" />
   </head>
   <body>
-    <header class="site"><strong>QT33.in</strong> <nav><a href="./">Home</a><a href="/about">About</a><a href="/login">Login</a></nav></header>
+    <header class="site">
+      <strong><a href="/">QT33.in</a></strong>
+      <nav aria-label="Site">
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/features">Features</a>
+        <a href="/how-it-works">How it works</a>
+        <a href="/operator-guide">Guides</a>
+        <a href="/faq">FAQ</a>
+        <a href="/contact">Contact</a>
+        <a href="/privacy-policy">Privacy Policy</a>
+        <a href="/terms">Terms</a>
+        <a href="/login">Login</a>
+      </nav>
+    </header>
     <main class="wrap">
       <article class="card">
         <h1>QT33 features</h1>
-        <h2>Operational modules</h2>
-        <ul>
-          <li>Daily Log (DLR) with hourly chart and interruption rows</li>
-          <li>Battery register, fault register, maintenance, charge handover</li>
-          <li>History register, feeder history account, asset history account</li>
-        </ul>
-        <h2>Reports</h2>
-        <p>Monthly consumption, interruptions, energy balance, feeder load trend, data completeness, month-end pack, print and PDF export.</p>
-        <h2>Administration</h2>
-        <p>User roles, substation assignment, notices, feedback, audit and sync monitor (connected mode).</p>
+        <p class="lead">Detailed QT33 modules: daily log register, interruptions, battery and fault registers, maintenance, charge handover, monthly reports, backup, connected and offline Android.</p>
+        
+        <section><h2>Daily Log Register (DLR) module</h2>
+<p>The DLR module is the heart of substation recording. Operators enter hourly demand and energy readings on a chart aligned to the operational date. Feeder-wise kWh or ampere columns reflect masters configured for the substation. Min/max tracking and saved-record review help supervisors audit a day without reopening paper books.</p>
+<p>Interruption rows on the DLR screen link minutes to feeders so monthly interruption summaries stay consistent with daily evidence.</p></section>
+<section><h2>Interruption module</h2>
+<p>Dedicated interruption entry supports types such as load shedding, breakdown, emergency fault, and over-current events with from/to timestamps, duration calculation, and remarks. Filters in list views help find events before printing monthly interruption totals.</p></section>
+<section><h2>Battery register</h2>
+<p>Track bank voltage, charger status, maintenance cross-references, and remarks when banks are isolated. Battery data supports shift handover when charger alarms occurred overnight.</p></section>
+<section><h2>Fault register</h2>
+<p>Document feeder trips, equipment failures, causes, restoration times, and printable fault sheets for office files. Duration fields feed monthly fault summaries.</p></section>
+<section><h2>Maintenance register</h2>
+<p>Log planned and breakdown maintenance with equipment linkage, bay references, staff names, status, and follow-up notes. Helps answer audit questions about what was open at month end.</p></section>
+<section><h2>Charge handover</h2>
+<p>Structured shift transfer with outgoing/incoming operator fields, pending work list, and acknowledgement. Reduces verbal-only handovers that are hard to prove later.</p></section>
+<section><h2>Reports and month-end pack</h2>
+<p>Report Center delivers monthly consumption, min/max demand, interruption totals, energy balance, feeder load trend, abnormal consumption, event impact, and data completeness views. Month-end pack groups outputs for subdivision submission. Export to print, PDF, CSV, or share per policy.</p></section>
+<section><h2>Connected app (web and Android)</h2>
+<p>Multi-user access with Firebase Authentication and Supabase storage. Admins manage users, substations, notices, and sync monitoring. Operators use browsers or Connected Android with the same credentials.</p></section>
+<section><h2>Offline Android app</h2>
+<p>Single-user local database for yards without reliable internet. Full register set without cloud login for entry. Export/import backup files are the primary disaster-recovery path.</p></section>
+<section><h2>Backup, import, and export</h2>
+<p>Offline export creates portable backup files. Import restores them on a new device. Connected deployments should combine cloud sync with organizational backup discipline. Masters export may be available for admins depending on version.</p></section>
+<section><h2>Administration and security</h2>
+<ul>
+<li>Roles: main admin, substation admin, operator.</li>
+<li>Substation assignment and module permissions.</li>
+<li>Notice board and in-app feedback.</li>
+<li>Audit and sync monitor for connected sites.</li>
+<li>Account deletion and privacy controls in Session.</li>
+</ul></section>
       </article>
     </main>
-    <footer class="site wrap"><a href="/privacy-policy">Privacy</a><a href="./terms.html">Terms</a><a href="./contact.html">Contact</a></footer>
+    <footer class="site wrap">
+      <p>Contact: <a href="mailto:shaharetikesh@gmail.com">shaharetikesh@gmail.com</a> · <a href="https://qt33.in">https://qt33.in</a></p>
+      <nav class="footer-nav" aria-label="Footer">
+      <a href="/">Home</a>
+      <a href="/about">About</a>
+      <a href="/features">Features</a>
+      <a href="/how-it-works">How it works</a>
+      <a href="/operator-guide">Guides</a>
+      <a href="/faq">FAQ</a>
+      <a href="/contact">Contact</a>
+      <a href="/privacy-policy">Privacy Policy</a>
+      <a href="/terms">Terms</a>
+      </nav>
+    </footer>
   </body>
 </html>
