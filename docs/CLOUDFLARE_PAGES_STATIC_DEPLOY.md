@@ -4,7 +4,7 @@
 
 | Setting | Value |
 |---------|--------|
-| Build command | `npm run build` |
+| Build command | `npm run build:web:connected` (Connected web + static pages + attendance Supabase sync) |
 | Build output directory | `dist` |
 | Root directory | `unified_msedcl_workspace` (if monorepo) |
 

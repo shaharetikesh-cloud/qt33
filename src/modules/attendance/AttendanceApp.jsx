@@ -37,6 +37,12 @@ import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
+import {
+  buildAttendanceDateRange,
+  persistAttendanceCellChange,
+  syncAttendanceForSubstation,
+} from './lib/attendancePersist';
+import { isAttendanceSupabaseSyncEnabled } from './lib/attendanceConfig';
 import './styles.css';
 import {
   ADMIN_EMAIL,
@@ -302,6 +308,35 @@ export default function AttendanceApp({ qt33UserContext, onAdminChangeSubstation
     }
   }, [state]);
 
+  useEffect(() => {
+    if (!embeddedQt33 || !qt33UserContext?.ready || !isAttendanceSupabaseSyncEnabled()) {
+      return undefined;
+    }
+    const substationId = String(qt33UserContext.substationId || scopeSubstationId || '').trim();
+    if (!substationId) {
+      return undefined;
+    }
+    const now = new Date();
+    const range = buildAttendanceDateRange(now.getFullYear(), now.getMonth());
+    let cancelled = false;
+    const run = async () => {
+      try {
+        await syncAttendanceForSubstation(qt33UserContext, {
+          substationId,
+          ...range,
+        });
+      } catch (error) {
+        if (!cancelled) {
+          console.warn('[Attendance/sync] initial pull failed', error);
+        }
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [embeddedQt33, qt33UserContext, scopeSubstationId]);
+
   const navigateTo = (nextView) => {
     setView((currentView) => {
       if (!nextView || nextView === currentView) return currentView;
@@ -480,7 +515,13 @@ export default function AttendanceApp({ qt33UserContext, onAdminChangeSubstation
   const nativeDrawerOpen = !ATTENDANCE_EMBEDDED_MODE && isNativeApp && sidebarOpen;
   const currentViewLabel = view === 'home' ? 'Home' : nav.find(([id]) => id === view)?.[1] || 'Home';
 
-  const commonProps = { state, setState: updateState, currentUser, recordDeniedAction };
+  const commonProps = {
+    state,
+    setState: updateState,
+    currentUser,
+    recordDeniedAction,
+    attendanceUserCtx: embeddedQt33 ? qt33UserContext : null,
+  };
 
   if (ATTENDANCE_EMBEDDED_MODE) {
     return (
@@ -1380,7 +1421,7 @@ function MetricCard({ label, value, Icon }) {
   );
 }
 
-function Attendance({ state, setState, currentUser, recordDeniedAction }) {
+function Attendance({ state, setState, currentUser, recordDeniedAction, attendanceUserCtx }) {
   const now = new Date();
   const [filters, setFilters] = useState({
     month: now.getMonth(),
@@ -1625,7 +1666,18 @@ function Attendance({ state, setState, currentUser, recordDeniedAction }) {
             </div>
           )}
         </div>
-        {monthRecord ? <AttendanceEditor state={state} record={monthRecord} updateRecord={updateRecord} employees={selectedEmployees} currentUser={currentUser} /> : <Empty text="Create or select an attendance month to edit." />}
+        {monthRecord ? (
+          <AttendanceEditor
+            state={state}
+            record={monthRecord}
+            updateRecord={updateRecord}
+            employees={selectedEmployees}
+            currentUser={currentUser}
+            attendanceUserCtx={attendanceUserCtx}
+          />
+        ) : (
+          <Empty text="Create or select an attendance month to edit." />
+        )}
       </Panel>
     </div>
   );
@@ -1647,7 +1699,7 @@ function ActionButtons({ record, updateRecord, state, employees, onDelete, curre
   );
 }
 
-function AttendanceEditor({ state, record, updateRecord, employees }) {
+function AttendanceEditor({ state, record, updateRecord, employees, attendanceUserCtx }) {
   const dayCount = daysInMonth(record.year, record.month);
   const nextMonth = (record.month + 1) % 12;
   const nextYear = record.month === 11 ? record.year + 1 : record.year;
@@ -1657,9 +1709,33 @@ function AttendanceEditor({ state, record, updateRecord, employees }) {
     month: nextMonth,
     year: nextYear,
   };
+  const queueAttendanceSync = (employeeId, day, value, channel) => {
+    const employee = employees.find((emp) => emp.id === employeeId);
+    const substationId = String(record.substationId || attendanceUserCtx?.substationId || '').trim();
+    if (!employee || !substationId) {
+      return;
+    }
+    void persistAttendanceCellChange(
+      {
+        substationId,
+        year: record.year,
+        month: record.month,
+        day,
+        value,
+        channel,
+        employee,
+        employeeId,
+        monthRecordId: record.id,
+      },
+      attendanceUserCtx || { substationId },
+    ).catch((error) => {
+      console.warn('[Attendance/sync] cell persist failed', error);
+    });
+  };
   const updateCell = (employeeId, day, value) => {
     if (record.locked) return;
     updateRecord({ ...record, rows: record.rows.map((row) => row.employeeId === employeeId ? { ...row, cells: { ...row.cells, [day]: value } } : row) });
+    queueAttendanceSync(employeeId, day, value, 'cells');
   };
   const updateShift = (employeeId, day, value) => {
     if (record.locked) return;
@@ -1668,6 +1744,7 @@ function AttendanceEditor({ state, record, updateRecord, employees }) {
       shiftChart: { ...record.shiftChart, [employeeId]: { ...record.shiftChart[employeeId], [day]: value } },
       manualShiftEdits: { ...record.manualShiftEdits, [`${employeeId}-${day}`]: true },
     });
+    queueAttendanceSync(employeeId, day, value, 'shiftchart');
   };
   const updateRemark = (value) => {
     if (record.locked) return;

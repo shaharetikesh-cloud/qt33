@@ -11,6 +11,7 @@
     "build:public-static": "node scripts/generate-public-static-html.mjs && node scripts/generate-sitemap.mjs",
     "build": "npm run guard:web && npm run build:public-static && vite build && node scripts/verify-dist-public-static.mjs",
     "build:connected": "npm run guard:web && vite build --mode connected",
+    "build:web:connected": "npm run guard:web && npm run build:public-static && vite build --mode connected && node scripts/verify-dist-public-static.mjs && node scripts/assert-dist-profile.mjs connected",
     "build:offline": "npm run guard:web && vite build --mode offline",
     "migrate:legacy:erp": "node scripts/migrate-legacy-to-erp-records.mjs",
     "lint": "eslint .",
