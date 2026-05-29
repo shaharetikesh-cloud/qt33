@@ -9,7 +9,7 @@ import { ATTENDANCE_SYNC_STATUS } from './attendanceConfig.js'
  * Local-first attendance cell persist orchestration (dependency-injected for tests).
  */
 export async function persistAttendanceCellChangeCore(input, userCtx = {}, deps = {}) {
-  const substationId = String(input.substationId || userCtx.substationId || '').trim()
+  const substationId = String(userCtx.substationId || input.substationId || '').trim()
   const employee = input.employee || {}
   const employeeKey = resolveEmployeeAttendanceKey(employee)
   const recordDate = buildAttendanceRecordDate(input.year, input.month, input.day)

@@ -28,7 +28,6 @@ export function buildAttendanceSupabaseUpsertRow(record, options = {}) {
     client_updated_at: record.client_updated_at || now,
     version: Number(record.version || 1),
     deleted: Boolean(record.deleted),
-    source: 'connected_app',
   }
 
   const ownerUserId = String(options.ownerUserId || '').trim()

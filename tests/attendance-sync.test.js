@@ -11,6 +11,7 @@ import {
   isAttendanceAuthUuid,
   normalizeCloudAttendanceRow,
 } from '../src/modules/attendance/lib/attendanceSupabaseRow.js'
+import { isStaleSyncedAttendanceOutboxOperation } from '../src/modules/attendance/lib/attendanceOutboxGuard.js'
 
 const userCtx = {
   ready: true,
@@ -194,6 +195,26 @@ test('duplicate stable id updates existing record', async () => {
   assert.equal(deps.records.get(first.id).payload.value, 'A')
 })
 
+test('authenticated substation scope overrides stale month record substation', async () => {
+  const deps = createMemoryDeps({ cloudAllowed: false })
+  const result = await persistAttendanceCellChangeCore(
+    {
+      substationId: 'seeded-demo-substation',
+      year: 2026,
+      month: 4,
+      day: 18,
+      value: 'P',
+      channel: 'cells',
+      employee: sampleEmployee,
+    },
+    userCtx,
+    deps,
+  )
+
+  assert.equal(result.record.substation_id, 'sub-abc')
+  assert.equal(result.id, 'attendance-2026-05-18-sub-abc-cells-cpf12345')
+})
+
 test('app-shaped upsert row does not require legacy date column', () => {
   const row = buildAttendanceSupabaseUpsertRow({
     id: 'attendance-2026-05-18-sub-abc-cells-cpf12345',
@@ -205,6 +226,7 @@ test('app-shaped upsert row does not require legacy date column', () => {
   })
   assert.equal(row.record_date, '2026-05-18')
   assert.equal(Object.hasOwn(row, 'date'), false)
+  assert.equal(Object.hasOwn(row, 'source'), false)
 })
 
 test('app-shaped upsert row does not require employee_name column', () => {
@@ -300,4 +322,42 @@ test('normalizeCloudAttendanceRow falls back to legacy date when record_date mis
     payload: {},
   })
   assert.equal(normalized.payload.record_date, '2026-05-10')
+})
+
+test('stale synced local row causes older pending outbox operation to be skipped', () => {
+  assert.equal(
+    isStaleSyncedAttendanceOutboxOperation(
+      {
+        id: 'attendance-1',
+        sync_status: ATTENDANCE_SYNC_STATUS.SYNCED,
+        client_updated_at: '2026-05-18T11:00:00.000Z',
+        updated_at: '2026-05-18T11:00:01.000Z',
+      },
+      {
+        id: 'attendance-1',
+        client_updated_at: '2026-05-18T10:00:00.000Z',
+        updated_at: '2026-05-18T10:00:01.000Z',
+      },
+    ),
+    true,
+  )
+})
+
+test('matching synced local row still allows pending outbox cleanup flush', () => {
+  assert.equal(
+    isStaleSyncedAttendanceOutboxOperation(
+      {
+        id: 'attendance-1',
+        sync_status: ATTENDANCE_SYNC_STATUS.SYNCED,
+        client_updated_at: '2026-05-18T10:00:00.000Z',
+        updated_at: '2026-05-18T10:00:01.000Z',
+      },
+      {
+        id: 'attendance-1',
+        client_updated_at: '2026-05-18T10:00:00.000Z',
+        updated_at: '2026-05-18T10:00:01.000Z',
+      },
+    ),
+    false,
+  )
 })

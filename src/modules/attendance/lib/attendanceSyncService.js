@@ -3,6 +3,7 @@ import { getSupabaseAccessToken } from '../../../lib/supabase'
 import { getDeviceId } from '../../../lib/clientIdentity'
 import {
   idbDeleteOutboxItem,
+  idbListRecords,
   idbListPendingOutbox,
   idbUpdateOutboxStatus,
 } from '../../../lib/indexedDb'
@@ -20,8 +21,12 @@ import {
   buildAttendanceSupabaseUpsertRow,
   normalizeCloudAttendanceRow,
 } from './attendanceSupabaseRow.js'
+import { isStaleSyncedAttendanceOutboxOperation } from './attendanceOutboxGuard.js'
 
 export { buildAttendanceSupabaseUpsertRow, normalizeCloudAttendanceRow }
+
+export const ATTENDANCE_RECORDS_SELECT_COLUMNS =
+  'id, substation_id, record_date, shift, employee_key, payload, updated_at, client_updated_at, device_id, version, deleted'
 
 function buildSupabaseRow(record, userCtx, options = {}) {
   return buildAttendanceSupabaseUpsertRow(record, {
@@ -86,9 +91,7 @@ export async function pullAttendanceFromSupabase(userCtx, filters = {}, deps = {
 
   let query = client
     .from('attendance_records')
-    .select(
-      'id, substation_id, record_date, date, shift, employee_key, payload, updated_at, client_updated_at, device_id, version, deleted',
-    )
+    .select(ATTENDANCE_RECORDS_SELECT_COLUMNS)
 
   if (substationId) {
     query = query.eq('substation_id', substationId)
@@ -119,11 +122,24 @@ export async function flushAttendanceSyncQueue(userCtx, deps = {}) {
 
   const pending = await idbListPendingOutbox(200)
   const attendanceOps = pending.filter((op) => op.entity_type === ATTENDANCE_RECORDS_SCOPE)
+  const localRows = await idbListRecords(ATTENDANCE_RECORDS_SCOPE)
+  const localById = new Map(localRows.map((row) => [row.id, row]))
   let processed = 0
   let failed = 0
+  let skippedStale = 0
 
   for (const operation of attendanceOps) {
     try {
+      const local = localById.get(operation.id)
+      if (isStaleSyncedAttendanceOutboxOperation(local, operation)) {
+        await idbUpdateOutboxStatus(operation.queue_id, 'synced', {
+          last_error: '',
+          synced_at: new Date().toISOString(),
+        })
+        await idbDeleteOutboxItem(operation.queue_id)
+        skippedStale += 1
+        continue
+      }
       const record = {
         id: operation.id,
         deleted: operation.operation_type === 'delete',
@@ -155,5 +171,5 @@ export async function flushAttendanceSyncQueue(userCtx, deps = {}) {
     }
   }
 
-  return { processed, failed }
+  return { processed, failed, skippedStale }
 }
