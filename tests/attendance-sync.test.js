@@ -220,6 +220,17 @@ test('app-shaped upsert row does not require employee_name column', () => {
   assert.equal(row.payload.value, 'P')
 })
 
+test('app-shaped upsert row omits columns outside attendance_records schema', () => {
+  const row = buildAttendanceSupabaseUpsertRow({
+    id: 'attendance-2026-05-18-sub-abc-cells-cpf12345',
+    substation_id: 'sub-abc',
+    record_date: '2026-05-18',
+    shift: 'cells',
+    employee_key: 'cpf12345',
+  })
+  assert.equal(Object.hasOwn(row, 'source'), false)
+})
+
 test('shift=cells is valid in upsert row', () => {
   const row = buildAttendanceSupabaseUpsertRow({
     id: 'attendance-2026-05-18-sub-abc-cells-cpf12345',
