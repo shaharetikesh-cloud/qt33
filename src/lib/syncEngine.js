@@ -21,6 +21,7 @@ import {
 import { firebaseAuth } from './firebase'
 import { ensureFirebaseIdToken, waitForSupabaseAccessToken } from './authSession'
 import { isWebAppProfile } from './appProfile'
+import { isErpOutboxOperation } from './syncOutboxScope'
 import {
   buildImportOwnershipContext,
   extractRowOwnershipForDiagnostics,
@@ -1335,7 +1336,7 @@ export async function triggerSync() {
   syncState.runPushed = 0
   emitSyncState()
   try {
-    const operations = await idbListPendingOutbox(120)
+    const operations = (await idbListPendingOutbox(120)).filter(isErpOutboxOperation)
     syncState.runTotal = operations.length
     emitSyncState()
     for (const operation of operations) {
