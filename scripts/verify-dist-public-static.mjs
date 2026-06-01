@@ -129,6 +129,9 @@ async function main() {
     if (/\/sitemap\.xml/.test(redirects) || /\/robots\.txt/.test(redirects)) {
       errors.push('_redirects: must not rewrite sitemap.xml or robots.txt')
     }
+    if (!redirects.includes('/app                /index.html              200')) {
+      errors.push('_redirects: missing bare /app SPA rewrite')
+    }
     if (!redirects.includes('/app/*')) {
       errors.push('_redirects: missing /app/* SPA rewrite')
     }

@@ -1,4 +1,5 @@
 # SPA client routes only — marketing pages are static at public/{slug}/index.html
+/app                /index.html              200
 /app/*              /index.html              200
 /login              /index.html              200
 /delete-account     /index.html              200
