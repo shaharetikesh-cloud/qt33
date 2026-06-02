@@ -43,6 +43,8 @@ import {
   syncAttendanceForSubstation,
 } from './lib/attendancePersist';
 import { isAttendanceSupabaseSyncEnabled } from './lib/attendanceConfig';
+import { listAttendanceLocalRecords } from './lib/attendanceLocalStore';
+import { applyAttendanceLocalRecordsToState } from './lib/attendanceStateHydration.js';
 import './styles.css';
 import {
   ADMIN_EMAIL,
@@ -236,6 +238,7 @@ export default function AttendanceApp({ qt33UserContext, onAdminChangeSubstation
   const savedView = localStorage.getItem('qt33_attendance_current_view');
   const initialView = savedView && allowedViews.has(savedView) ? savedView : defaultView;
   const [view, setView] = useState(initialView);
+  const attendanceSyncHydratedKeyRef = useRef('');
 
   const qt33MappedUser = useMemo(() => {
     if (!embeddedQt33 || !qt33UserContext) return null;
@@ -309,7 +312,7 @@ export default function AttendanceApp({ qt33UserContext, onAdminChangeSubstation
   }, [state]);
 
   useEffect(() => {
-    if (!embeddedQt33 || !qt33UserContext?.ready || !isAttendanceSupabaseSyncEnabled()) {
+    if (!state || !embeddedQt33 || !qt33UserContext?.ready || !isAttendanceSupabaseSyncEnabled()) {
       return undefined;
     }
     const substationId = String(qt33UserContext.substationId || scopeSubstationId || '').trim();
@@ -318,6 +321,11 @@ export default function AttendanceApp({ qt33UserContext, onAdminChangeSubstation
     }
     const now = new Date();
     const range = buildAttendanceDateRange(now.getFullYear(), now.getMonth());
+    const hydrationKey = `${substationId}:${range.dateFrom}:${range.dateTo}`;
+    if (attendanceSyncHydratedKeyRef.current === hydrationKey) {
+      return undefined;
+    }
+    attendanceSyncHydratedKeyRef.current = hydrationKey;
     let cancelled = false;
     const run = async () => {
       try {
@@ -325,9 +333,20 @@ export default function AttendanceApp({ qt33UserContext, onAdminChangeSubstation
           substationId,
           ...range,
         });
+        const localRecords = await listAttendanceLocalRecords({
+          substationId,
+          ...range,
+        });
+        if (!cancelled && localRecords.length > 0) {
+          setState((prev) => {
+            const result = applyAttendanceLocalRecordsToState(prev, localRecords, { substationId });
+            return result.state;
+          });
+        }
       } catch (error) {
         if (!cancelled) {
           console.warn('[Attendance/sync] initial pull failed', error);
+          attendanceSyncHydratedKeyRef.current = '';
         }
       }
     };
@@ -335,7 +354,7 @@ export default function AttendanceApp({ qt33UserContext, onAdminChangeSubstation
     return () => {
       cancelled = true;
     };
-  }, [embeddedQt33, qt33UserContext, scopeSubstationId]);
+  }, [state, embeddedQt33, qt33UserContext, scopeSubstationId]);
 
   const navigateTo = (nextView) => {
     setView((currentView) => {
@@ -1711,7 +1730,7 @@ function AttendanceEditor({ state, record, updateRecord, employees, attendanceUs
   };
   const queueAttendanceSync = (employeeId, day, value, channel) => {
     const employee = employees.find((emp) => emp.id === employeeId);
-    const substationId = String(record.substationId || attendanceUserCtx?.substationId || '').trim();
+    const substationId = String(attendanceUserCtx?.substationId || record.substationId || '').trim();
     if (!employee || !substationId) {
       return;
     }

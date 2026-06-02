@@ -11,6 +11,7 @@ import {
   isAttendanceAuthUuid,
   normalizeCloudAttendanceRow,
 } from '../src/modules/attendance/lib/attendanceSupabaseRow.js'
+import { applyAttendanceLocalRecordsToState } from '../src/modules/attendance/lib/attendanceStateHydration.js'
 
 const userCtx = {
   ready: true,
@@ -300,4 +301,115 @@ test('normalizeCloudAttendanceRow falls back to legacy date when record_date mis
     payload: {},
   })
   assert.equal(normalized.payload.record_date, '2026-05-10')
+})
+
+test('hydration applies pulled cloud cell records to visible attendance month', () => {
+  const state = {
+    employees: [sampleEmployee],
+    attendanceMonths: [
+      {
+        id: 'att-local',
+        substationId: 'sub-abc',
+        year: 2026,
+        month: 4,
+        rows: [{ employeeId: sampleEmployee.id, cells: { 18: 'P' } }],
+        shiftChart: {},
+        manualShiftEdits: {},
+      },
+    ],
+  }
+
+  const { state: hydrated, applied } = applyAttendanceLocalRecordsToState(
+    state,
+    [
+      {
+        payload: {
+          substation_id: 'sub-abc',
+          record_date: '2026-05-18',
+          shift: 'cells',
+          employee_key: 'cpf12345',
+          value: 'CL',
+        },
+      },
+    ],
+    { substationId: 'sub-abc' },
+  )
+
+  assert.equal(applied, 1)
+  assert.equal(hydrated.attendanceMonths[0].rows[0].cells[18], 'CL')
+  assert.equal(state.attendanceMonths[0].rows[0].cells[18], 'P')
+})
+
+test('hydration applies selected connected substation rows even when local seed id differs', () => {
+  const selectedSubstationId = '2d8b9f03-1d8e-4afd-a27f-940d8cd83a56'
+  const state = {
+    employees: [sampleEmployee],
+    attendanceMonths: [
+      {
+        id: 'att-local',
+        substationId: 'substation-1',
+        year: 2026,
+        month: 4,
+        rows: [{ employeeId: sampleEmployee.id, cells: { 18: 'P' } }],
+        shiftChart: { [sampleEmployee.id]: { 18: 'II' } },
+        manualShiftEdits: {},
+      },
+    ],
+  }
+
+  const { state: hydrated, applied } = applyAttendanceLocalRecordsToState(
+    state,
+    [
+      {
+        payload: {
+          substation_id: selectedSubstationId,
+          record_date: '2026-05-18',
+          shift: 'shiftchart',
+          employee_key: 'cpf12345',
+          value: 'III',
+        },
+      },
+    ],
+    { substationId: selectedSubstationId },
+  )
+
+  assert.equal(applied, 1)
+  assert.equal(hydrated.attendanceMonths[0].shiftChart[sampleEmployee.id][18], 'III')
+  assert.equal(hydrated.attendanceMonths[0].manualShiftEdits[`${sampleEmployee.id}-18`], true)
+})
+
+test('hydration ignores cloud records from other selected substations', () => {
+  const state = {
+    employees: [sampleEmployee],
+    attendanceMonths: [
+      {
+        id: 'att-local',
+        substationId: 'substation-1',
+        year: 2026,
+        month: 4,
+        rows: [{ employeeId: sampleEmployee.id, cells: { 18: 'P' } }],
+        shiftChart: {},
+        manualShiftEdits: {},
+      },
+    ],
+  }
+
+  const result = applyAttendanceLocalRecordsToState(
+    state,
+    [
+      {
+        payload: {
+          substation_id: 'different-substation',
+          record_date: '2026-05-18',
+          shift: 'cells',
+          employee_key: 'cpf12345',
+          value: 'A',
+        },
+      },
+    ],
+    { substationId: 'sub-abc' },
+  )
+
+  assert.equal(result.applied, 0)
+  assert.equal(result.state, state)
 })
