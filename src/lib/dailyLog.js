@@ -1,5 +1,7 @@
 import { compareByDate, formatDate, getDayName } from './dateUtils'
 import {
+  hasDlrManualRows,
+  hasDlrStoredRows,
   resolveDlrManualRows,
   resolveDlrModuleName,
   resolveDlrOperationalDate,
@@ -443,6 +445,29 @@ function sanitizeReadingForManualState(reading) {
   }
 }
 
+function preserveStoredReadingAsManualState(reading) {
+  const normalized = normalizeReading(reading)
+  const hasKwh = numericOrNull(normalized.kwh) !== null
+  const hasAmp = numericOrNull(normalized.amp) !== null
+  const hasKv = numericOrNull(normalized.kv) !== null
+
+  return {
+    ...normalized,
+    metadata: {
+      ...normalized.metadata,
+      entryMode: hasKwh ? 'actual' : '',
+      source: hasKwh ? 'manual' : '',
+      sourceType: hasKwh ? 'manual' : '',
+      ampSourceType: hasAmp ? 'manual' : '',
+      kvSourceType: hasKv ? 'manual' : '',
+      eventCode: '',
+      eventOrigin: '',
+      interruptionLinkId: '',
+      pendingGap: false,
+    },
+  }
+}
+
 function normalizeRow(row, config, hour) {
   const feederReadings = Object.fromEntries(
     config.feeders.map((feeder) => [
@@ -696,6 +721,28 @@ function stripDerivedRows(rows = [], config) {
       config.feeders.map((feeder) => [
         feeder.id,
         sanitizeReadingForManualState(rows[rowIndex]?.feederReadings?.[feeder.id]),
+      ]),
+    ),
+    batteryVoltages: config.batterySets.map(
+      (_, index) => rows[rowIndex]?.batteryVoltages?.[index] ?? '',
+    ),
+    transformerTaps: config.transformers.map(
+      (_, index) => rows[rowIndex]?.transformerTaps?.[index] ?? '',
+    ),
+    transformerTemperatures: config.transformers.map(
+      (_, index) => rows[rowIndex]?.transformerTemperatures?.[index] ?? '',
+    ),
+    remark: rows[rowIndex]?.remark || '',
+  }))
+}
+
+function preserveStoredRowsAsManualRows(rows = [], config) {
+  return DAILY_LOG_HOURS.map((hour, rowIndex) => ({
+    hour,
+    feederReadings: Object.fromEntries(
+      config.feeders.map((feeder) => [
+        feeder.id,
+        preserveStoredReadingAsManualState(rows[rowIndex]?.feederReadings?.[feeder.id]),
       ]),
     ),
     batteryVoltages: config.batterySets.map(
@@ -2307,12 +2354,13 @@ export function createDailyLogFormState({
   const rows = DAILY_LOG_HOURS.map((hour) => createEmptyRow(config, hour))
 
   const resolvedStoredRows = resolveDlrManualRows(existingRecord || {})
-  const usesExplicitManualRows =
-    Array.isArray(existingRecord?.manualRows) ||
-    Array.isArray(existingRecord?.payload?.manualRows)
+  const usesExplicitManualRows = hasDlrManualRows(existingRecord || {})
+  const usesLegacyStoredRows = !usesExplicitManualRows && hasDlrStoredRows(existingRecord || {})
   const originalStoredRows = usesExplicitManualRows
     ? resolvedStoredRows
-    : stripDerivedRows(resolvedStoredRows, config)
+    : usesLegacyStoredRows
+      ? preserveStoredRowsAsManualRows(resolvedStoredRows, config)
+      : stripDerivedRows(resolvedStoredRows, config)
   const storedRows = remapRowFeederReadingsForCurrentConfig(
     originalStoredRows,
     existingRecord,
@@ -2358,6 +2406,7 @@ export function createDailyLogFormState({
     approvalStatus: existingRecord?.payload?.approvalStatus || 'draft',
     dayStatus: existingRecord?.payload?.dayStatus || 'draft',
     rows: baseRows,
+    legacyRowsMigration: usesLegacyStoredRows,
     interruptions: remapFeederEventIds(
       cloneValue(existingRecord?.payload?.interruptions || []),
       existingRecord,
@@ -2388,8 +2437,11 @@ export function createDailyLogFormState({
 }
 
 export function deriveDailyLogState(form, config) {
+  const normalizedRows = form?.legacyRowsMigration
+    ? preserveStoredRowsAsManualRows(form?.rows || [], config)
+    : stripDerivedRows(form?.rows || [], config)
   const baseRows = applyCarryForwardAutofill(
-    stripDerivedRows(form?.rows || [], config),
+    normalizedRows,
     config,
     form?.carryForwardAutoFillSeed,
     form?.carryForwardSuppressedCells || {},

@@ -2413,14 +2413,17 @@ export async function embeddedApiRequest(path, options = {}) {
       throw new Error('Module ani substation required aahet.')
     }
 
-    let existing = record.id ? database.dlr_records.find((item) => item.id === record.id) : null
+    const existingById = record.id
+      ? database.dlr_records.find((item) => item.id === record.id) || null
+      : null
 
-    if (record.id && !existing) {
+    if (record.id && !existingById) {
       throw new Error('DLR record sapadla nahi.')
     }
 
-    if (!existing && moduleName === 'daily_log' && substationId && operationalDate) {
-      existing =
+    let existingByLogical = null
+    if (moduleName === 'daily_log' && substationId && operationalDate) {
+      existingByLogical =
         database.dlr_records.find(
           (item) =>
             item.substation_id === substationId &&
@@ -2428,6 +2431,18 @@ export async function embeddedApiRequest(path, options = {}) {
             item.operational_date === operationalDate,
         ) || null
     }
+    const idMatchesDailyLog =
+      existingById &&
+      existingById.substation_id === substationId &&
+      existingById.module_name === moduleName &&
+      existingById.operational_date === operationalDate
+    const existing =
+      moduleName === 'daily_log'
+        ? idMatchesDailyLog
+          ? existingById
+          : existingByLogical
+        : existingById
+    const hasConflictingExplicitId = Boolean(existingById && existingById !== existing)
 
     const permissionModuleKey = resolveOperationalModuleKey(existing?.module_name || moduleName)
     const action = existing ? 'update' : 'create'
@@ -2444,7 +2459,10 @@ export async function embeddedApiRequest(path, options = {}) {
     }
 
     const timestamp = nowIso()
-    const recordId = existing?.id || record.id || crypto.randomUUID()
+    const recordId =
+      existing?.id ||
+      (hasConflictingExplicitId ? crypto.randomUUID() : record.id) ||
+      crypto.randomUUID()
     const recordKey = String(
       record.recordKey ||
         existing?.record_key ||
