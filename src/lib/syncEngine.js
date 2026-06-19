@@ -3,7 +3,7 @@ import {
   idbGetMeta,
   idbRequeueFailedOutbox,
   idbRequeueOutboxByStatus,
-  idbGetOutboxConflictRecordKeys,
+  idbGetOutboxBlockedRecordKeys,
   idbGetSyncCounts,
   idbListOutbox,
   idbListPendingOutbox,
@@ -1482,6 +1482,8 @@ async function pullServerUpdatesIncremental() {
     'asset-history',
   ]
 
+  const blockedRecordKeys = await idbGetOutboxBlockedRecordKeys()
+
   for (const scope of scopes) {
     let cursor = normalizeSyncCursor(
       await idbGetMeta(`sync_cursor:${scope}`, '1970-01-01T00:00:00.000Z'),
@@ -1512,6 +1514,10 @@ async function pullServerUpdatesIncremental() {
       for (const row of data) {
         const idbRecord = toErpIdbRecord(row)
         if (!idbRecord) {
+          continue
+        }
+        const recordKey = `${scope}:${idbRecord.id}`
+        if (blockedRecordKeys.has(recordKey)) {
           continue
         }
         await idbPutRecord(scope, idbRecord)
@@ -1578,7 +1584,7 @@ export async function syncScope(scope) {
   let cursor = normalizeSyncCursor(
     await idbGetMeta(`sync_cursor:${scope}`, '1970-01-01T00:00:00.000Z'),
   )
-  const conflictRecordKeys = await idbGetOutboxConflictRecordKeys()
+  const blockedRecordKeys = await idbGetOutboxBlockedRecordKeys()
   let keepFetching = true
   while (keepFetching) {
     const { data, error } = await supabase
@@ -1601,8 +1607,8 @@ export async function syncScope(scope) {
       if (!idbRecord) {
         continue
       }
-      const conflictKey = `${scope}:${idbRecord.id}`
-      if (conflictRecordKeys.has(conflictKey)) {
+      const recordKey = `${scope}:${idbRecord.id}`
+      if (blockedRecordKeys.has(recordKey)) {
         continue
       }
       await idbPutRecord(scope, idbRecord)
