@@ -4,6 +4,7 @@ import { BACKUP_IDB_SCOPES } from './backupRestore'
 import { APP_VERSION_CODE, APP_VERSION_NAME } from './appVersion'
 import { normalizeDlrRecordForList } from './dlrRecordNormalize'
 import { idbGetMeta, idbListRecords, idbPutRecord, idbSetMeta } from './indexedDb'
+import { migrateLegacyLocalScopesToIndexedDb } from './legacyMigration'
 import { getNowIso, readScope, writeScope } from './storageAdapter'
 
 export const CURRENT_APP_DATA_SCHEMA_VERSION = 1
@@ -313,9 +314,14 @@ async function refreshLocalStorageMirrorFromIdb() {
     }
 
     const rows = await idbListRecords(idbScope)
+    const mirroredRows = rows.map((row) => unwrapIdbRow(row)).filter(Boolean)
+    const existingLocalRows = readScope(localScope, [])
+    if (mirroredRows.length === 0 && Array.isArray(existingLocalRows) && existingLocalRows.length > 0) {
+      continue
+    }
     writeScope(
       localScope,
-      rows.map((row) => unwrapIdbRow(row)).filter(Boolean),
+      mirroredRows,
     )
   }
 
@@ -402,6 +408,7 @@ export async function runAppUpdateMigrationGuard() {
   console.info(LOG.start, context.current)
 
   try {
+    await migrateLegacyLocalScopesToIndexedDb()
     await clearUnsafeCacheAndSessionData({
       reason: context.legacyUpgrade ? 'legacy-upgrade' : 'app-update',
     })
@@ -429,6 +436,7 @@ export async function repairAppAfterUpdate() {
   console.info(LOG.start, { manual: true })
 
   try {
+    await migrateLegacyLocalScopesToIndexedDb()
     await clearUnsafeCacheAndSessionData({ reason: 'manual-recovery' })
     const repairStats = await runAppDataSchemaRepair()
     await writeInstalledVersion({
