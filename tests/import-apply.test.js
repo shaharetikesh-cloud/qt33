@@ -23,6 +23,15 @@ test('import apply aggregates hourly daily log rows into day payload', () => {
   assert.match(apply, /feederReadings/)
 })
 
+test('safe merge preserves existing daily log payload during partial imports', () => {
+  const apply = read('src/lib/importApply.js')
+  assert.match(apply, /function mergeDailyLogRecord/)
+  assert.match(apply, /mergeDailyLogRowArrays/)
+  assert.match(apply, /findExistingDailyLogRecord\(plan\.currentData/)
+  assert.match(apply, /_partialDailyLogImport/)
+  assert.match(apply, /upsertInterruption/)
+})
+
 test('unified data service routes merge imports through safe merge by default', () => {
   const service = read('src/lib/unifiedDataService.js')
   assert.match(service, /applyPlannedImport/)

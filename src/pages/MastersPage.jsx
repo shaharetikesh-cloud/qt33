@@ -368,7 +368,7 @@ export default function MastersPage() {
       const validation = inspectBackupSnapshot(parsedSnapshot)
       const plan = await previewWorkspaceImport(parsedSnapshot, profile, {
         workspace: buildImportWorkspace(),
-        mode: IMPORT_PLAN_MODES.VALIDATE_ONLY,
+        mode: IMPORT_PLAN_MODES.SAFE_MERGE,
       })
       const preview = summarizeImportPreview(plan, {
         backupVersion: validation.backupVersion || parsedSnapshot?.backupVersion || 'legacy',
@@ -421,7 +421,7 @@ export default function MastersPage() {
       }
       const plan = await previewWorkspaceImport(parsed, profile, {
         workspace: buildImportWorkspace(),
-        mode: IMPORT_PLAN_MODES.VALIDATE_ONLY,
+        mode: IMPORT_PLAN_MODES.SAFE_MERGE,
       })
       const preview = summarizeImportPreview(plan, {
         ok: true,
